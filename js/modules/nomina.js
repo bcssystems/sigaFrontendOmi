@@ -138,8 +138,8 @@ function limpiarComision() { editComId = null; document.getElementById('comPerso
 function crearFilaComision(data = {}) {
   const row = document.createElement('div');
   row.className = 'row g-2 align-items-end comision-row mb-2';
-  row.innerHTML = '<div class="col-md-3"><label class="form-label small">Tipo</label><select class="form-select com-tipo"><option value="MANUAL">Manual</option><option value="VENTA">Venta</option><option value="COBRANZA">Cobranza</option></select></div><div class="col-md-5"><label class="form-label small">Concepto</label><input class="form-control com-concepto"></div><div class="col-md-3"><label class="form-label small">Monto</label><input class="form-control com-monto" type="number" min="0.01" step="0.01"></div><div class="col-md-1"><button type="button" class="btn btn-outline-danger w-100 com-quitar" title="Quitar comisión"><i class="fas fa-trash"></i></button></div>';
-  row.querySelector('.com-tipo').value = ['MANUAL', 'VENTA', 'COBRANZA'].includes(data.tipo) ? data.tipo : 'MANUAL';
+  row.innerHTML = '<div class="col-md-3"><label class="form-label small">Tipo</label><select class="form-select com-tipo"><option value="MANUAL">Manual</option><option value="VENTA">Venta</option><option value="COBRANZA">Cobranza</option><option value="BONO">Bono</option></select></div><div class="col-md-5"><label class="form-label small">Concepto</label><input class="form-control com-concepto"></div><div class="col-md-3"><label class="form-label small">Monto</label><input class="form-control com-monto" type="number" min="0.01" step="0.01"></div><div class="col-md-1"><button type="button" class="btn btn-outline-danger w-100 com-quitar" title="Quitar comisión"><i class="fas fa-trash"></i></button></div>';
+  row.querySelector('.com-tipo').value = ['MANUAL', 'VENTA', 'COBRANZA', 'BONO'].includes(data.tipo) ? data.tipo : 'MANUAL';
   row.querySelector('.com-concepto').value = data.concepto || '';
   row.querySelector('.com-monto').value = data.monto || '';
   return row;
