@@ -39,17 +39,21 @@ function bindEvents() {
   document.getElementById('btnDeduccionesManuales')?.addEventListener('click', () => mostrarDeducciones('manuales'));
   document.getElementById('btnDeduccionesFijas')?.addEventListener('click', () => mostrarDeducciones('fijas'));
   document.getElementById('btnNuevaDeduccion')?.addEventListener('click', () => { limpiarDeduccion(); bootstrap.Modal.getOrCreateInstance(document.getElementById('deduccionManualModal')).show(); });
+  document.getElementById('btnAgregarDeduccionFila')?.addEventListener('click', () => agregarFilaDeduccion());
   document.getElementById('btnGuardarDeduccion')?.addEventListener('click', crearDeduccion);
   document.getElementById('btnNuevaDeduccionFija')?.addEventListener('click', () => { limpiarFija(); bootstrap.Modal.getOrCreateInstance(document.getElementById('deduccionFijaModal')).show(); });
   document.getElementById('btnGuardarDeduccionFija')?.addEventListener('click', crearFija);
   document.getElementById('btnCrearComision')?.addEventListener('click', () => { limpiarComision(); bootstrap.Modal.getOrCreateInstance(document.getElementById('comisionModal')).show(); });
+  document.getElementById('btnAgregarComisionFila')?.addEventListener('click', () => agregarFilaComision());
   document.getElementById('btnGuardarComision')?.addEventListener('click', crearComision);
   ['dedFiltroTexto','dedFiltroEstado','dedFiltroPersona','dedFiltroDesde','dedFiltroHasta'].forEach(id => document.getElementById(id)?.addEventListener('input', renderDeducciones));
   ['comFiltroTexto','comFiltroEstado','comFiltroPersona','comFiltroDesde','comFiltroHasta'].forEach(id => document.getElementById(id)?.addEventListener('input', renderComisiones));
   ['nomFiltroTexto','nominaEstado','nomFiltroPersona','nomFiltroDesde','nomFiltroHasta'].forEach(id => document.getElementById(id)?.addEventListener('input', renderNominas));
   document.getElementById('dedBody')?.addEventListener('click', gestionarDeduccion);
+  document.getElementById('deduccionFilas')?.addEventListener('click', quitarFilaDeduccion);
   document.getElementById('fijaBody')?.addEventListener('click', gestionarFija);
   document.getElementById('comBody')?.addEventListener('click', gestionarComision);
+  document.getElementById('comisionFilas')?.addEventListener('click', quitarFilaComision);
   document.getElementById('nominaBody')?.addEventListener('click', gestionarNomina);
 }
 
@@ -63,7 +67,6 @@ function setFechas() {
   document.getElementById('nominaInicio').value = dateValue(start);
   document.getElementById('nominaFin').value = dateValue(end);
   document.getElementById('nominaPago').value = dateValue(payment);
-  document.getElementById('dedFecha').value = dateValue(today);
   document.getElementById('fijaInicio').value = dateValue(today);
 }
 function dateValue(value) { return value.getFullYear() + '-' + String(value.getMonth() + 1).padStart(2, '0') + '-' + String(value.getDate()).padStart(2, '0'); }
@@ -93,11 +96,34 @@ async function generarLote() { const ids = lote.filter(n => n.estado === 'REVISA
 
 async function cargarDeducciones() { try { deducciones = await API.get('/deduccion') || []; renderDeducciones(); } catch (error) { Utils.showToast(error.message, 'error'); } }
 function renderDeducciones() { const text = (document.getElementById('dedFiltroTexto')?.value || '').toLowerCase(), estado = document.getElementById('dedFiltroEstado')?.value || '', persona = document.getElementById('dedFiltroPersona')?.value || '', desde = document.getElementById('dedFiltroDesde')?.value || '', hasta = document.getElementById('dedFiltroHasta')?.value || ''; const rows = deducciones.filter(d => (!text || ((d.personaNombre || '') + ' ' + (d.concepto || '')).toLowerCase().includes(text)) && (!estado || d.estado === estado) && (!persona || String(d.personaId) === persona) && (!desde || d.fecha >= desde) && (!hasta || d.fecha <= hasta)); document.getElementById('dedBody').innerHTML = rows.length ? rows.map(d => '<tr><td>' + d.id + '</td><td>' + Utils.esc(d.personaNombre || '-') + '</td><td>' + Utils.esc(d.concepto || '-') + '</td><td>' + Utils.formatCurrency(d.monto) + '</td><td>' + (d.fecha || '-') + '</td><td>' + (d.origen || '-') + '</td><td>' + (d.estado || '-') + '</td><td><button class="btn-kebab-toggle ded-action" data-id="' + d.id + '"><i class="fas fa-ellipsis-v"></i></button></td></tr>').join('') : '<tr><td colspan="8" class="text-center text-muted">No hay deducciones que coincidan con los filtros</td></tr>'; }
-function limpiarDeduccion() { document.getElementById('dedPersona').selectedIndex = 0; document.getElementById('dedConcepto').value = ''; document.getElementById('dedMonto').value = ''; document.getElementById('dedFecha').value = dateValue(new Date()); }
-async function crearDeduccion() { const personaId = Number(document.getElementById('dedPersona').value), concepto = document.getElementById('dedConcepto').value.trim(), monto = Number(document.getElementById('dedMonto').value), fecha = document.getElementById('dedFecha').value; if (!personaId || !concepto || monto <= 0) return Utils.showToast('Completa empleado, concepto y monto', 'warning'); try { const body = { personaId, concepto, monto, fecha }; if (editDedId) await API.put('/deduccion/' + editDedId, body); else await API.post('/deduccion', body); editDedId = null; bootstrap.Modal.getInstance(document.getElementById('deduccionManualModal'))?.hide(); Utils.showToast('Deducción guardada', 'success'); cargarDeducciones(); } catch (error) { Utils.showToast(error.message, 'error'); } }
+function limpiarDeduccion() { editDedId = null; document.getElementById('dedPersona').selectedIndex = 0; renderDeduccionFilas([{}]); document.getElementById('btnAgregarDeduccionFila').classList.remove('d-none'); }
+function crearFilaDeduccion(data = {}) {
+  const row = document.createElement('div');
+  row.className = 'row g-2 align-items-end deduccion-row mb-2';
+  row.innerHTML = '<div class="col-md-5"><label class="form-label small">Concepto</label><input class="form-control ded-concepto"></div><div class="col-md-3"><label class="form-label small">Monto</label><input class="form-control ded-monto" type="number" min="0.01" step="0.01"></div><div class="col-md-3"><label class="form-label small">Fecha</label><input class="form-control ded-fecha" type="date"></div><div class="col-md-1"><button type="button" class="btn btn-outline-danger w-100 ded-quitar" title="Quitar deducción"><i class="fas fa-trash"></i></button></div>';
+  row.querySelector('.ded-concepto').value = data.concepto || '';
+  row.querySelector('.ded-monto').value = data.monto || '';
+  row.querySelector('.ded-fecha').value = data.fecha || dateValue(new Date());
+  return row;
+}
+function renderDeduccionFilas(rows) { const container = document.getElementById('deduccionFilas'); if (!container) return; container.replaceChildren(...rows.map(crearFilaDeduccion)); actualizarBotonesDeduccion(); }
+function agregarFilaDeduccion() { document.getElementById('deduccionFilas')?.appendChild(crearFilaDeduccion()); actualizarBotonesDeduccion(); }
+function actualizarBotonesDeduccion() { const buttons = document.querySelectorAll('#deduccionFilas .ded-quitar'); buttons.forEach(button => { button.disabled = buttons.length === 1; }); }
+function quitarFilaDeduccion(event) { const button = event.target.closest('.ded-quitar'); if (!button || button.disabled) return; button.closest('.deduccion-row')?.remove(); actualizarBotonesDeduccion(); }
+async function crearDeduccion() {
+  const personaId = Number(document.getElementById('dedPersona').value);
+  const rows = [...document.querySelectorAll('#deduccionFilas .deduccion-row')].map(row => ({ concepto: row.querySelector('.ded-concepto').value.trim(), monto: Number(row.querySelector('.ded-monto').value), fecha: row.querySelector('.ded-fecha').value }));
+  if (!personaId || rows.some(row => !row.concepto || row.monto <= 0 || !row.fecha)) return Utils.showToast('Completa empleado, concepto, monto y fecha en todas las filas', 'warning');
+  const button = document.getElementById('btnGuardarDeduccion'); button.disabled = true;
+  try {
+    if (editDedId) await API.put('/deduccion/' + editDedId, { personaId, ...rows[0] });
+    else for (const row of rows) await API.post('/deduccion', { personaId, ...row });
+    editDedId = null; bootstrap.Modal.getInstance(document.getElementById('deduccionManualModal'))?.hide(); Utils.showToast(rows.length === 1 ? 'Deducción guardada' : rows.length + ' deducciones guardadas', 'success'); cargarDeducciones();
+  } catch (error) { Utils.showToast(error.message, 'error'); } finally { button.disabled = false; }
+}
 async function gestionarDeduccion(event) { const button = event.target.closest('.ded-action'); if (!button) return; const d = deducciones.find(x => String(x.id) === button.dataset.id); if (!d) return; const actions = []; if (d.estado === 'PENDIENTE') { actions.push({ icon: 'fa-check', text: 'Aprobar', onClick: () => cambiarDeduccion(d.id, 'aprobar') }); actions.push({ icon: 'fa-edit', text: 'Editar', onClick: () => editarDeduccion(d) }); } if (d.estado !== 'APLICADA' && !d.nominaId) { actions.push({ icon: 'fa-ban', text: 'Cancelar', danger: true, onClick: () => cambiarDeduccion(d.id, 'cancelar') }); actions.push({ icon: 'fa-trash', text: 'Eliminar', danger: true, onClick: () => eliminarDeduccion(d.id) }); } Utils.abrirMenuKebab(button, actions); }
 async function cambiarDeduccion(id, action) { try { await API.post('/deduccion/' + id + '/' + action, {}); cargarDeducciones(); } catch (error) { Utils.showToast(error.message, 'error'); } }
-function editarDeduccion(d) { editDedId = d.id; document.getElementById('dedPersona').value = d.personaId; document.getElementById('dedConcepto').value = d.concepto || ''; document.getElementById('dedMonto').value = d.monto || ''; document.getElementById('dedFecha').value = d.fecha || ''; bootstrap.Modal.getOrCreateInstance(document.getElementById('deduccionManualModal')).show(); }
+function editarDeduccion(d) { editDedId = d.id; document.getElementById('dedPersona').value = d.personaId; renderDeduccionFilas([d]); document.getElementById('btnAgregarDeduccionFila').classList.add('d-none'); bootstrap.Modal.getOrCreateInstance(document.getElementById('deduccionManualModal')).show(); }
 async function eliminarDeduccion(id) { if (!await Utils.confirmAction('¿Eliminar esta deducción?', 'Confirmar', 'Eliminar')) return; try { await API.del('/deduccion/' + id); cargarDeducciones(); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
 async function cargarFijas() { try { fijas = await API.get('/deduccion-fija') || []; const body = document.getElementById('fijaBody'); const header = body?.closest('table')?.tHead?.rows[0]; if (header && header.cells.length < 7) header.insertAdjacentHTML('beforeend', '<th class="fija-actions-header" style="width:70px"></th>'); body.innerHTML = fijas.length ? fijas.map(d => '<tr><td>' + d.idDeduccionFija + '</td><td>' + Utils.esc(d.concepto) + '</td><td>' + Utils.formatCurrency(d.monto) + '</td><td>' + (d.personas?.length || 0) + '</td><td>' + (d.fechaInicio || 'Sin inicio') + (d.fechaFin ? ' - ' + d.fechaFin : ' - Sin fin') + '</td><td>' + (d.activo ? 'Activa' : 'Inactiva') + '</td><td class="fija-actions-cell"><button class="btn-kebab-toggle fija-action" data-id="' + d.idDeduccionFija + '"><i class="fas fa-ellipsis-v"></i></button></td></tr>').join('') : '<tr><td colspan="7" class="text-center text-muted">No hay deducciones fijas</td></tr>'; } catch (error) { Utils.showToast(error.message, 'error'); } }
@@ -108,10 +134,33 @@ function editarFija(d) { editFijaId = d.idDeduccionFija; document.getElementById
 
 async function cargarComisiones() { try { comisiones = await API.get('/comision') || []; renderComisiones(); } catch (error) { Utils.showToast(error.message, 'error'); } }
 function renderComisiones() { const text = (document.getElementById('comFiltroTexto')?.value || '').toLowerCase(), estado = document.getElementById('comFiltroEstado')?.value || '', persona = document.getElementById('comFiltroPersona')?.value || '', desde = document.getElementById('comFiltroDesde')?.value || '', hasta = document.getElementById('comFiltroHasta')?.value || ''; const rows = comisiones.filter(c => (!text || ((c.personaNombre || '') + ' ' + (c.concepto || '')).toLowerCase().includes(text)) && (!estado || c.estado === estado) && (!persona || String(c.personaId) === persona) && (!desde || c.fecha >= desde) && (!hasta || c.fecha <= hasta)); document.getElementById('comBody').innerHTML = rows.length ? rows.map(c => '<tr><td>' + c.id + '</td><td>' + Utils.esc(c.personaNombre || '-') + '</td><td>' + Utils.esc(c.concepto || '-') + '</td><td>' + (c.tipo || c.origen || '-') + '</td><td>' + Utils.formatCurrency(c.monto) + '</td><td>' + (c.fecha || '-') + '</td><td>' + (c.estado || '-') + '</td><td class="comision-actions-cell"><button class="btn-kebab-toggle com-action" data-id="' + c.id + '"><i class="fas fa-ellipsis-v"></i></button></td></tr>').join('') : '<tr><td colspan="8" class="text-center text-muted">No hay comisiones que coincidan con los filtros</td></tr>'; }
-function limpiarComision() { document.getElementById('comPersona').selectedIndex = 0; document.getElementById('comTipo').value = 'MANUAL'; document.getElementById('comConcepto').value = ''; document.getElementById('comMonto').value = ''; }
-async function crearComision() { const personaId = Number(document.getElementById('comPersona').value), tipo = document.getElementById('comTipo').value, concepto = document.getElementById('comConcepto').value.trim(), monto = Number(document.getElementById('comMonto').value); if (!personaId || !concepto || monto <= 0) return Utils.showToast('Completa empleado, concepto y monto', 'warning'); try { const body = { personaId, concepto, monto, montoBase: monto, porcentaje: 0, tipo, fecha: dateValue(new Date()) }; if (editComId) await API.put('/comision/' + editComId, body); else await API.post('/comision', body); editComId = null; bootstrap.Modal.getInstance(document.getElementById('comisionModal'))?.hide(); Utils.showToast('Comisión guardada', 'success'); cargarComisiones(); } catch (error) { Utils.showToast(error.message, 'error'); } }
+function limpiarComision() { editComId = null; document.getElementById('comPersona').selectedIndex = 0; renderComisionFilas([{}]); document.getElementById('btnAgregarComisionFila').classList.remove('d-none'); }
+function crearFilaComision(data = {}) {
+  const row = document.createElement('div');
+  row.className = 'row g-2 align-items-end comision-row mb-2';
+  row.innerHTML = '<div class="col-md-3"><label class="form-label small">Tipo</label><select class="form-select com-tipo"><option value="MANUAL">Manual</option><option value="VENTA">Venta</option><option value="COBRANZA">Cobranza</option></select></div><div class="col-md-5"><label class="form-label small">Concepto</label><input class="form-control com-concepto"></div><div class="col-md-3"><label class="form-label small">Monto</label><input class="form-control com-monto" type="number" min="0.01" step="0.01"></div><div class="col-md-1"><button type="button" class="btn btn-outline-danger w-100 com-quitar" title="Quitar comisión"><i class="fas fa-trash"></i></button></div>';
+  row.querySelector('.com-tipo').value = ['MANUAL', 'VENTA', 'COBRANZA'].includes(data.tipo) ? data.tipo : 'MANUAL';
+  row.querySelector('.com-concepto').value = data.concepto || '';
+  row.querySelector('.com-monto').value = data.monto || '';
+  return row;
+}
+function renderComisionFilas(rows) { const container = document.getElementById('comisionFilas'); if (!container) return; container.replaceChildren(...rows.map(crearFilaComision)); actualizarBotonesComision(); }
+function agregarFilaComision() { document.getElementById('comisionFilas')?.appendChild(crearFilaComision()); actualizarBotonesComision(); }
+function actualizarBotonesComision() { const buttons = document.querySelectorAll('#comisionFilas .com-quitar'); buttons.forEach(button => { button.disabled = buttons.length === 1; }); }
+function quitarFilaComision(event) { const button = event.target.closest('.com-quitar'); if (!button || button.disabled) return; button.closest('.comision-row')?.remove(); actualizarBotonesComision(); }
+async function crearComision() {
+  const personaId = Number(document.getElementById('comPersona').value);
+  const rows = [...document.querySelectorAll('#comisionFilas .comision-row')].map(row => ({ tipo: row.querySelector('.com-tipo').value, concepto: row.querySelector('.com-concepto').value.trim(), monto: Number(row.querySelector('.com-monto').value) }));
+  if (!personaId || rows.some(row => !row.concepto || row.monto <= 0)) return Utils.showToast('Completa empleado, tipo, concepto y monto en todas las filas', 'warning');
+  const button = document.getElementById('btnGuardarComision'); button.disabled = true;
+  try {
+    if (editComId) { const row = rows[0]; await API.put('/comision/' + editComId, { personaId, ...row, montoBase: row.monto, porcentaje: 0, fecha: dateValue(new Date()) }); }
+    else for (const row of rows) await API.post('/comision', { personaId, ...row, montoBase: row.monto, porcentaje: 0, fecha: dateValue(new Date()) });
+    editComId = null; bootstrap.Modal.getInstance(document.getElementById('comisionModal'))?.hide(); Utils.showToast(rows.length === 1 ? 'Comisión guardada' : rows.length + ' comisiones guardadas', 'success'); cargarComisiones();
+  } catch (error) { Utils.showToast(error.message, 'error'); } finally { button.disabled = false; }
+}
 async function gestionarComision(event) { const b = event.target.closest('.com-action'); if (!b) return; const c = comisiones.find(x => String(x.id) === b.dataset.id); if (!c) return; const actions = []; if (c.estado === 'PENDIENTE') actions.push({ icon: 'fa-edit', text: 'Editar', onClick: () => editarComision(c) }); if (c.estado === 'PENDIENTE' && !c.nominaId) actions.push({ icon: 'fa-trash', text: 'Eliminar', danger: true, onClick: async () => { if (await Utils.confirmAction('¿Eliminar esta comisión?', 'Confirmar', 'Eliminar')) { await API.del('/comision/' + c.id); cargarComisiones(); } } }); Utils.abrirMenuKebab(b, actions); }
-function editarComision(c) { editComId = c.id; document.getElementById('comPersona').value = c.personaId; document.getElementById('comTipo').value = c.tipo || 'MANUAL'; document.getElementById('comConcepto').value = c.concepto || ''; document.getElementById('comMonto').value = c.monto || ''; bootstrap.Modal.getOrCreateInstance(document.getElementById('comisionModal')).show(); }
+function editarComision(c) { editComId = c.id; document.getElementById('comPersona').value = c.personaId; renderComisionFilas([c]); document.getElementById('btnAgregarComisionFila').classList.add('d-none'); bootstrap.Modal.getOrCreateInstance(document.getElementById('comisionModal')).show(); }
 
 async function cargarNominas() { try { nominas = await API.get('/nomina') || []; renderNominas(); } catch (error) { Utils.showToast(error.message, 'error'); } }
 function renderNominas() { const text = (document.getElementById('nomFiltroTexto')?.value || '').toLowerCase(), estado = document.getElementById('nominaEstado')?.value || '', persona = document.getElementById('nomFiltroPersona')?.value || '', desde = document.getElementById('nomFiltroDesde')?.value || '', hasta = document.getElementById('nomFiltroHasta')?.value || ''; const rows = nominas.filter(n => (!text || (n.personaNombre || '').toLowerCase().includes(text)) && (!estado || n.estado === estado) && (!persona || String(n.personaId) === persona) && (!desde || n.fechaNomina >= desde) && (!hasta || n.fechaNomina <= hasta)); const groups = [...rows.reduce((map, n) => { const key = n.loteId || (n.fechaInicio + '|' + n.fechaFin); if (!map.has(key)) map.set(key, []); map.get(key).push(n); return map; }, new Map()).values()]; document.getElementById('nominaBody').innerHTML = groups.length ? groups.map(g => { const first = g[0], estadoLote = g.every(n => n.estado === 'GENERADA') ? 'GENERADA' : g.every(n => n.estado === 'CANCELADA') ? 'CANCELADA' : g.some(n => n.estado === 'REVISADA') ? 'REVISADA' : 'PENDIENTE_REVISION'; return '<tr><td><strong>Lote #' + (first.loteId || '-') + '</strong><br><small>' + g.length + ' empleados</small></td><td>' + first.fechaInicio + ' - ' + first.fechaFin + '</td><td>' + Utils.formatCurrency(g.reduce((a,n)=>a+Number(n.totalComisiones||0),0)) + '</td><td>' + Utils.formatCurrency(g.reduce((a,n)=>a+Number(n.totalDeducciones||0),0)) + '</td><td><strong>' + Utils.formatCurrency(g.reduce((a,n)=>a+Number(n.sueldo||0),0)) + '</strong></td><td>' + estadoLote + '</td><td><button class="btn-kebab-toggle nomina-lote-action" data-key="' + (first.loteId || first.fechaInicio + '|' + first.fechaFin) + '"><i class="fas fa-ellipsis-v"></i></button></td></tr>'; }).join('') : '<tr><td colspan="7" class="text-center text-muted">No hay nóminas que coincidan con los filtros</td></tr>'; }
