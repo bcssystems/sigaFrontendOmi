@@ -11,6 +11,7 @@
   <link href="css/login.css" rel="stylesheet">
   <link href="css/dashboard.css" rel="stylesheet">
   <link href="css/maker.css" rel="stylesheet">
+  <link href="css/correo.css" rel="stylesheet">
 </head>
 <body>
 
@@ -36,10 +37,10 @@
         </div>
         <form id="login-form" novalidate>
           <div class="mb-3">
-            <label for="username" class="form-label fw-medium">Usuario</label>
+              <label for="username" class="form-label fw-medium">Correo IONOS</label>
             <div class="input-group">
               <span class="input-group-text"><i class="fas fa-user"></i></span>
-              <input type="text" class="form-control" id="username" placeholder="Tu usuario" required autocomplete="username">
+              <input type="email" class="form-control" id="username" placeholder="correo@tuempresa.com" required autocomplete="username">
             </div>
           </div>
           <div class="mb-4">
@@ -244,6 +245,16 @@
                   <span>Reportes financieros</span>
                 </a>
               </li>
+            </ul>
+          </li>
+          <li>
+            <a href="#" class="sidebar-item sidebar-sub-toggle" data-target="sub-correos">
+              <i class="fas fa-chevron-right sidebar-item-arrow"></i>
+              <i class="fas fa-envelope sidebar-item-icon"></i>
+              <span>Correos</span>
+            </a>
+            <ul class="sidebar-submenu" id="sub-correos">
+              <li><a href="#" class="sidebar-item sidebar-sub-item" data-view="pages/correo.html" data-module="correo" data-permiso="CORREOS_VER"><i class="fas fa-inbox sidebar-item-icon"></i><span>Correo</span></a></li>
             </ul>
           </li>
           <li>

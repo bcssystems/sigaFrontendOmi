@@ -15,7 +15,6 @@ function bindEvents() {
   }
   document.getElementById('btnNuevaPersona')?.addEventListener('click', () => abrirModal(null));
   document.getElementById('btnGuardarPersona')?.addEventListener('click', guardarPersona);
-  ['personaNombre', 'personaApellido'].forEach(id => document.getElementById(id)?.addEventListener('input', actualizarUsuarioAutomatico));
   document.getElementById('personaSueldoSemanal')?.addEventListener('input', actualizarSueldoHoraAutomatico);
   document.querySelectorAll('.horario-persona-dia input[type="time"]').forEach(input => input.addEventListener('input', actualizarSueldoHoraAutomatico));
   document.getElementById('tablePersonasBody')?.addEventListener('click', handleTableClick);
@@ -302,7 +301,7 @@ async function abrirModal(id) {
   document.getElementById('personaModalTitle').textContent = id ? 'Editar Usuario' : 'Nuevo Usuario';
   document.getElementById('formPersona').reset();
   document.getElementById('personaId').value = '';
-  document.getElementById('personaUsuario').readOnly = !id;
+  document.getElementById('personaUsuario').readOnly = false;
   cargarSelectRoles();
 
   if (id) {
@@ -348,7 +347,6 @@ async function abrirModal(id) {
 }
 
 async function guardarPersona() {
-  if (!state.editingId) actualizarUsuarioAutomatico();
   const data = {
     nombre: document.getElementById('personaNombre').value.trim(),
     apellido: document.getElementById('personaApellido').value.trim(),
@@ -362,7 +360,7 @@ async function guardarPersona() {
   };
 
   if (!data.nombre || !data.apellido || !data.usuario) {
-    Utils.showToast('Nombre, apellido y usuario son obligatorios', 'warning');
+    Utils.showToast('Nombre, apellido y correo IONOS son obligatorios', 'warning');
     return;
   }
   if (!data.idRol) {

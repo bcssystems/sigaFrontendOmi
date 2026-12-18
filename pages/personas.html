@@ -62,13 +62,13 @@
               <input type="text" class="form-control" id="personaApellido" required maxlength="100">
             </div>
             <div class="col-md-6">
-              <label class="form-label">Usuario automático <span class="text-danger">*</span></label>
-              <input type="text" class="form-control bg-light" id="personaUsuario" required maxlength="100" readonly>
-              <div class="form-text">Se genera con la primera letra del nombre y el primer apellido.</div>
+              <label class="form-label">Correo IONOS <span class="text-danger">*</span></label>
+              <input type="email" class="form-control" id="personaUsuario" required maxlength="180" autocomplete="email">
+              <div class="form-text">Este correo será el usuario de SIGA y su cuenta de correo.</div>
             </div>
             <div class="col-md-6">
-              <label class="form-label">Contraseña <span class="text-danger">*</span></label>
-              <input type="password" class="form-control" id="personaPassword" maxlength="100">
+              <label class="form-label">Contraseña IONOS <span class="text-danger">*</span></label>
+              <input type="password" class="form-control" id="personaPassword" maxlength="180" autocomplete="new-password">
             </div>
             <div class="col-md-6">
               <label class="form-label">Rol Base <span class="text-danger">*</span></label>
