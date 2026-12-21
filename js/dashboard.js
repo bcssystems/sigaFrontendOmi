@@ -92,6 +92,10 @@ const Dashboard = {
     this.bindEvents();
     this.checkListaNegra();
     this.actualizarNotificacionesMaker();
+    this.actualizarNotificacionesCorreo();
+    if (!window._correoNotificationTimer) {
+      window._correoNotificationTimer = window.setInterval(() => this.actualizarNotificacionesCorreo(), 120000);
+    }
   },
 
   filtrarSidebar() {
@@ -159,6 +163,15 @@ const Dashboard = {
       });
     }
 
+    const correoNotifications = document.getElementById('btn-correo-notifications');
+    if (correoNotifications) {
+      correoNotifications.addEventListener('click', () => {
+        const correoLink = document.querySelector('[data-view="pages/correo.html"]');
+        if (correoLink) correoLink.click();
+      });
+    }
+    window.addEventListener('siga:correo-updated', () => this.actualizarNotificacionesCorreo());
+
     const sidebarToggle = document.getElementById('sidebarToggle');
     const sidebar = document.getElementById('sidebar');
     const overlay = document.getElementById('sidebarOverlay');
@@ -201,5 +214,23 @@ const Dashboard = {
       badge.textContent = count > 99 ? '99+' : String(count);
       badge.classList.toggle('d-none', count === 0);
     } catch (_) {}
+  },
+
+  async actualizarNotificacionesCorreo() {
+    const button = document.getElementById('btn-correo-notifications');
+    const badge = document.getElementById('correo-notification-count');
+    if (!button || !badge || !Utils.hasPermiso('CORREOS_VER')) {
+      if (button) button.classList.add('d-none');
+      return;
+    }
+    try {
+      const summary = await API.get('/correo/resumen');
+      const count = Number(summary?.pendientes) || 0;
+      badge.textContent = count > 99 ? '99+' : String(count);
+      badge.classList.toggle('d-none', count === 0);
+      button.title = count ? count + ' correo(s) pendiente(s)' : 'Sin correos pendientes';
+    } catch (_) {
+      button.classList.add('d-none');
+    }
   },
 };

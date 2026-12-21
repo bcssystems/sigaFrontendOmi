@@ -1,51 +1,56 @@
 <div class="page-content correo-page">
-  <div class="page-header correo-header">
-    <div>
-      <h4><i class="fas fa-envelope me-2" style="color:var(--primary)"></i>Correo</h4>
-      <small class="text-muted" id="correoCuentaLabel">Cargando cuenta IONOS...</small>
+  <section class="correo-hero">
+    <div class="correo-hero-copy">
+      <div class="correo-eyebrow"><i class="fas fa-layer-group"></i> Workspace / Mensajería</div>
+      <h4><i class="fas fa-envelope-open-text"></i> Correo</h4>
+      <div class="correo-account-line"><span class="correo-status-dot"></span><span id="correoCuentaLabel">Cargando cuenta IONOS...</span></div>
     </div>
-    <div class="d-flex gap-2">
-      <button class="btn btn-light btn-sm" id="btnCorreoRefresh" title="Actualizar"><i class="fas fa-sync-alt"></i></button>
-      <button class="btn btn-primary" id="btnCorreoCompose"><i class="fas fa-pen me-1"></i> Redactar</button>
-    </div>
-  </div>
+    <button class="btn btn-primary correo-compose-main" id="btnCorreoCompose"><i class="fas fa-pen me-2"></i>Redactar correo</button>
+  </section>
 
-  <div class="correo-shell panel-card">
+  <div class="correo-shell">
     <aside class="correo-folders">
-      <div class="correo-folders-title">Carpetas</div>
-      <div id="correoFolders"><div class="correo-loading"><span class="spinner-border spinner-border-sm"></span></div></div>
+      <div class="correo-sidebar-top"><div><span class="correo-section-label">Tu buzón</span><strong id="correoFolderCount">Carpetas</strong></div><i class="fas fa-ellipsis-h correo-muted-icon"></i></div>
+      <div id="correoFolders"><div class="correo-loading-state"><span class="correo-spinner"></span><span>Cargando carpetas</span></div></div>
+      <div class="correo-sidebar-tip"><i class="fas fa-shield-alt"></i><span>Tu cuenta está protegida y aislada.</span></div>
     </aside>
+
     <section class="correo-list-pane">
       <div class="correo-list-toolbar">
-        <div class="input-group input-group-sm">
+        <div class="correo-search input-group">
           <span class="input-group-text"><i class="fas fa-search"></i></span>
-          <input type="search" id="correoSearch" class="form-control" placeholder="Buscar por remitente o asunto...">
+          <input type="search" id="correoSearch" class="form-control" placeholder="Buscar mensajes..." autocomplete="off">
+          <span class="correo-search-shortcut">⌘ K</span>
         </div>
-        <span class="small text-muted text-nowrap" id="correoFolderTitle">Bandeja de entrada</span>
       </div>
-      <div id="correoMessages" class="correo-messages"><div class="correo-empty"><i class="fas fa-spinner fa-spin"></i><p>Cargando mensajes...</p></div></div>
-      <div class="correo-list-footer"><button class="btn btn-sm btn-light" id="correoPrev"><i class="fas fa-chevron-left"></i></button><span id="correoPageLabel">Página 1</span><button class="btn btn-sm btn-light" id="correoNext"><i class="fas fa-chevron-right"></i></button></div>
+      <div class="correo-list-heading"><div><span class="correo-section-label">Mensajes</span><strong id="correoFolderTitle">Bandeja de entrada</strong></div><span class="correo-message-count" id="correoMessageCount">0 mensajes</span></div>
+      <div id="correoMessages" class="correo-messages"><div class="correo-empty"><span class="correo-spinner correo-spinner-dark"></span><p>Cargando mensajes...</p></div></div>
+      <div class="correo-list-footer"><button class="btn btn-sm correo-page-btn" id="correoPrev" title="Anterior"><i class="fas fa-chevron-left"></i></button><span id="correoPageLabel">Página 1</span><button class="btn btn-sm correo-page-btn" id="correoNext" title="Siguiente"><i class="fas fa-chevron-right"></i></button></div>
     </section>
+
     <section class="correo-reader" id="correoReader">
-      <div class="correo-empty"><i class="fas fa-envelope-open-text"></i><p>Selecciona un mensaje para leerlo</p></div>
+      <div class="correo-empty correo-reader-empty"><div class="correo-empty-art"><i class="fas fa-envelope-open-text"></i></div><strong>Tu espacio de lectura</strong><p>Selecciona un mensaje para ver su contenido.</p></div>
     </section>
   </div>
 </div>
 
 <div class="modal fade" id="correoComposeModal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered modal-lg">
-    <div class="modal-content border-0 shadow">
-      <div class="modal-header border-0"><h5 class="modal-title fw-bold"><i class="fas fa-pen me-2" style="color:var(--primary)"></i><span id="correoComposeTitle">Nuevo correo</span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+    <div class="modal-content correo-compose-modal border-0">
+      <div class="modal-header correo-compose-header border-0"><div><span class="correo-section-label">Mensajería</span><h5 class="modal-title fw-bold"><i class="fas fa-pen me-2"></i><span id="correoComposeTitle">Nuevo correo</span></h5></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
       <div class="modal-body pt-0">
         <form id="correoComposeForm">
-          <div class="mb-2"><label class="form-label small mb-1">Para <span class="text-danger">*</span></label><input class="form-control" id="correoPara" type="email" multiple required placeholder="destinatario@dominio.com"></div>
-          <div class="row g-2"><div class="col-md-6"><label class="form-label small mb-1">CC</label><input class="form-control" id="correoCc" placeholder="Opcional"></div><div class="col-md-6"><label class="form-label small mb-1">CCO</label><input class="form-control" id="correoCco" placeholder="Opcional"></div></div>
-          <div class="mb-2 mt-2"><label class="form-label small mb-1">Asunto</label><input class="form-control" id="correoAsunto" maxlength="250"></div>
-          <div class="mb-2"><label class="form-label small mb-1">Mensaje</label><textarea class="form-control" id="correoCuerpo" rows="9" placeholder="Escribe tu mensaje..."></textarea></div>
-          <div class="d-flex align-items-center justify-content-between gap-2"><label class="btn btn-light btn-sm mb-0"><i class="fas fa-paperclip me-1"></i> Adjuntar archivos<input type="file" id="correoArchivos" multiple hidden></label><span class="small text-muted text-truncate" id="correoArchivosLabel">Sin archivos adjuntos</span></div>
+          <div class="correo-compose-fields">
+            <label class="correo-field-label" for="correoPara">Para <span class="text-danger">*</span></label><input class="form-control correo-field" id="correoPara" type="email" multiple required placeholder="destinatario@dominio.com">
+            <label class="correo-field-label" for="correoCc">CC</label><input class="form-control correo-field" id="correoCc" placeholder="Opcional">
+            <label class="correo-field-label" for="correoCco">CCO</label><input class="form-control correo-field" id="correoCco" placeholder="Opcional">
+            <label class="correo-field-label" for="correoAsunto">Asunto</label><input class="form-control correo-field" id="correoAsunto" maxlength="250" placeholder="Asunto del correo">
+          </div>
+          <textarea class="form-control correo-compose-body" id="correoCuerpo" rows="10" placeholder="Escribe tu mensaje..."></textarea>
+          <div class="correo-compose-bottom"><label class="btn btn-light btn-sm correo-attach-btn mb-0"><i class="fas fa-paperclip me-1"></i> Adjuntar<input type="file" id="correoArchivos" multiple hidden></label><span class="small text-muted text-truncate" id="correoArchivosLabel">Sin archivos adjuntos</span><span class="correo-compose-hint"><i class="fas fa-lock me-1"></i> Envío seguro</span></div>
         </form>
       </div>
-      <div class="modal-footer border-0"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="button" class="btn btn-outline-primary" id="btnCorreoDraft"><i class="fas fa-save me-1"></i> Guardar borrador</button><button type="button" class="btn btn-primary" id="btnCorreoSend"><i class="fas fa-paper-plane me-1"></i> Enviar</button></div>
+      <div class="modal-footer correo-compose-footer border-0"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button><button type="button" class="btn btn-outline-primary" id="btnCorreoDraft"><i class="fas fa-save me-1"></i> Guardar borrador</button><button type="button" class="btn btn-primary" id="btnCorreoSend"><i class="fas fa-paper-plane me-1"></i> Enviar correo</button></div>
     </div>
   </div>
 </div>

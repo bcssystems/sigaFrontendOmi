@@ -130,7 +130,11 @@ const API = (() => {
       try { await refresh(); return upload(endpoint, formData, false); }
       catch (_) { clearAuthState(true); throw new Error('Sesión expirada'); }
     }
-    if (!response.ok) throw new Error('Error al subir archivo');
+    if (!response.ok) {
+      let message = `Error ${response.status}`;
+      try { const error = await response.json(); message = error.message || error.error || message; } catch (_) {}
+      throw new Error(message);
+    }
     return response.status === 204 ? null : response.json();
   }
 

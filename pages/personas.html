@@ -153,3 +153,34 @@
     </div>
   </div>
 </div>
+
+<div class="modal fade" id="personaDocumentosModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+    <div class="modal-content border-0 shadow persona-documentos-modal">
+      <div class="modal-header border-0 persona-documentos-header">
+        <div>
+          <span class="persona-documentos-eyebrow"><i class="fas fa-lock me-1"></i> Expediente privado</span>
+          <h5 class="modal-title fw-bold"><i class="fas fa-folder-open me-2" style="color:var(--primary)"></i><span id="personaDocumentosTitle">Documentos del empleado</span></h5>
+          <small class="text-muted" id="personaDocumentosSubtitle">Los archivos solo están disponibles para usuarios autorizados.</small>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body pt-0">
+        <div id="documentoCameraPanel" class="documento-camera-panel d-none">
+          <div class="d-flex align-items-center justify-content-between mb-2">
+            <div><strong><i class="fas fa-camera me-1"></i> Capturar documento</strong><div class="small text-muted" id="documentoCameraLabel">Toma una fotografía clara.</div></div>
+            <button type="button" class="btn btn-sm btn-light" id="btnCerrarCamaraDocumento"><i class="fas fa-times me-1"></i> Cerrar cámara</button>
+          </div>
+          <div class="documento-camera-stage"><video id="documentoCameraPreview" autoplay playsinline class="d-none"></video><canvas id="documentoCameraCanvas" class="d-none"></canvas><div id="documentoCameraMessage" class="small text-muted">Activando cámara...</div></div>
+          <div class="text-end mt-2"><button type="button" class="btn btn-primary btn-sm" id="btnCapturarDocumento"><i class="fas fa-camera me-1"></i> Tomar foto y subir</button></div>
+        </div>
+        <div class="persona-documentos-toolbar">
+          <div><strong>Documentos requeridos</strong><div class="small text-muted">Puedes subir un archivo o tomar una foto. Los documentos opcionales están marcados.</div></div>
+          <span class="badge bg-primary-light text-primary" id="personaDocumentosProgress">0 de 17 cargados</span>
+        </div>
+        <div id="personaDocumentosGrid" class="persona-documentos-grid"><div class="documentos-loading"><span class="spinner-border spinner-border-sm text-primary"></span> Cargando expediente...</div></div>
+      </div>
+      <div class="modal-footer border-0"><button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button></div>
+    </div>
+  </div>
+</div>

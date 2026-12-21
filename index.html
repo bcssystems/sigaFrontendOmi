@@ -12,6 +12,7 @@
   <link href="css/dashboard.css" rel="stylesheet">
   <link href="css/maker.css" rel="stylesheet">
   <link href="css/correo.css" rel="stylesheet">
+  <link href="css/personas.css" rel="stylesheet">
 </head>
 <body>
 
@@ -88,6 +89,9 @@
         </button>
         <button class="btn btn-topbar-icon position-relative" id="btn-maker-notifications" title="Notificaciones Maker" aria-label="Notificaciones Maker">
           <i class="fas fa-bell"></i><span id="maker-notification-count" class="maker-notification-count d-none">0</span>
+        </button>
+        <button class="btn btn-topbar-icon position-relative" id="btn-correo-notifications" title="Correos pendientes" aria-label="Correos pendientes">
+          <i class="fas fa-envelope"></i><span id="correo-notification-count" class="maker-notification-count d-none">0</span>
         </button>
         <div class="topbar-user-info">
           <span class="topbar-greeting">Bienvenido,</span>
@@ -422,7 +426,7 @@
   <script src="assets/fontawesome/js/all.min.js"></script>
   <script src="assets/jspdf/umd/jspdf.min.js"></script>
   <script src="assets/html2canvas/html2canvas.min.js"></script>
-  <script src="js/version.js?v=3.4.18"></script>
+  <script src="js/version.js?v=3.4.21"></script>
   <script>
     document.querySelectorAll('link[rel="stylesheet"][href^="css/"]').forEach(function(l) {
       if (typeof PAYLOAD_VERSION !== 'undefined') l.href = l.href.split('?')[0] + '?v=' + PAYLOAD_VERSION;
@@ -435,11 +439,11 @@
     var sidebarVer = document.getElementById('sidebar-version');
     if (sidebarVer && typeof PAYLOAD_VERSION !== 'undefined') sidebarVer.textContent = 'v' + PAYLOAD_VERSION;
   </script>
-  <script src="js/api.js?v=3.4.18"></script>
-  <script src="js/google-maps.js?v=3.4.18"></script>
-  <script src="js/utils.js?v=3.4.18"></script>
-  <script src="js/dashboard.js?v=3.4.18"></script>
+  <script src="js/api.js?v=3.4.21"></script>
+  <script src="js/google-maps.js?v=3.4.21"></script>
+  <script src="js/utils.js?v=3.4.21"></script>
+  <script src="js/dashboard.js?v=3.4.21"></script>
   <script>initSidebarDelegation();</script>
-  <script src="js/auth.js?v=3.4.18"></script>
+  <script src="js/auth.js?v=3.4.21"></script>
 </body>
 </html>

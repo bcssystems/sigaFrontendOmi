@@ -10,7 +10,15 @@ export function init() {
 }
 
 function bindEvents() {
-  document.getElementById('btnCorreoRefresh')?.addEventListener('click', cargarTodo);
+  if (!window._correoKeyboardReady) {
+    window._correoKeyboardReady = true;
+    window.addEventListener('keydown', event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && document.getElementById('correoSearch')) {
+        event.preventDefault();
+        document.getElementById('correoSearch').focus();
+      }
+    });
+  }
   document.getElementById('btnCorreoCompose')?.addEventListener('click', () => abrirRedactor());
   document.getElementById('correoPrev')?.addEventListener('click', () => { if (correoState.pagina > 0) { correoState.pagina--; cargarMensajes(); } });
   document.getElementById('correoNext')?.addEventListener('click', () => { if (correoState.hayMas) { correoState.pagina++; cargarMensajes(); } });
@@ -28,12 +36,14 @@ async function cargarTodo() {
     const cuenta = await API.get('/correo/cuenta');
     correoState.cuenta = cuenta;
     document.getElementById('correoCuentaLabel').textContent = cuenta.correo + (cuenta.ultimoError ? ' · Revisa la conexión' : ' · IONOS');
+    document.querySelector('.correo-status-dot')?.classList.toggle('correo-status-offline', Boolean(cuenta.ultimoError));
     correoState.carpetas = await API.get('/correo/carpetas') || [];
     if (correoState.carpetas.length && !correoState.carpetas.some(x => x.nombre === correoState.carpeta)) correoState.carpeta = correoState.carpetas[0].nombre;
     renderFolders();
     await cargarMensajes();
   } catch (error) {
     document.getElementById('correoCuentaLabel').textContent = 'No se pudo conectar con la cuenta';
+    document.querySelector('.correo-status-dot')?.classList.add('correo-status-offline');
     document.getElementById('correoMessages').innerHTML = '<div class="correo-error"><i class="fas fa-exclamation-triangle me-1"></i>' + Utils.esc(error.message) + '</div>';
   }
 }
@@ -41,7 +51,7 @@ async function cargarTodo() {
 async function cargarMensajes() {
   const container = document.getElementById('correoMessages');
   if (!container) return;
-  container.innerHTML = '<div class="correo-empty"><i class="fas fa-spinner fa-spin"></i><p>Cargando mensajes...</p></div>';
+  container.innerHTML = '<div class="correo-empty"><span class="correo-spinner correo-spinner-dark"></span><p>Cargando mensajes...</p></div>';
   try {
     const query = '/correo/mensajes?carpeta=' + encodeURIComponent(correoState.carpeta) + '&pagina=' + correoState.pagina + '&tamano=' + correoState.tamano + (correoState.buscar ? '&buscar=' + encodeURIComponent(correoState.buscar) : '');
     const page = await API.get(query);
@@ -59,6 +69,8 @@ async function cargarMensajes() {
 function renderFolders() {
   const container = document.getElementById('correoFolders');
   if (!container) return;
+  const folderCount = document.getElementById('correoFolderCount');
+  if (folderCount) folderCount.textContent = correoState.carpetas.length + (correoState.carpetas.length === 1 ? ' carpeta' : ' carpetas');
   container.innerHTML = correoState.carpetas.length ? correoState.carpetas.map(folder => {
     const icon = iconoCarpeta(folder);
     return '<button class="correo-folder ' + (folder.nombre === correoState.carpeta ? 'active' : '') + '" data-folder="' + Utils.esc(folder.nombre) + '"><i class="fas ' + icon + '"></i><span>' + Utils.esc(folder.etiqueta) + '</span>' + (folder.noLeidos ? '<span class="correo-folder-count">' + folder.noLeidos + '</span>' : '') + '</button>';
@@ -67,7 +79,9 @@ function renderFolders() {
 
 function renderMessages() {
   const container = document.getElementById('correoMessages');
-  if (!correoState.mensajes.length) { container.innerHTML = '<div class="correo-empty"><i class="fas fa-inbox"></i><p>' + (correoState.buscar ? 'No hay coincidencias' : 'No hay mensajes en esta carpeta') + '</p></div>'; return; }
+  const count = document.getElementById('correoMessageCount');
+  if (count) count.textContent = correoState.mensajes.length + (correoState.mensajes.length === 1 ? ' mensaje' : ' mensajes');
+  if (!correoState.mensajes.length) { container.innerHTML = '<div class="correo-empty"><div class="correo-empty-art"><i class="fas fa-inbox"></i></div><p>' + (correoState.buscar ? 'No hay coincidencias' : 'No hay mensajes en esta carpeta') + '</p></div>'; return; }
   container.innerHTML = correoState.mensajes.map(m => '<div class="correo-message ' + (m.leido ? '' : 'unread ') + (correoState.seleccionado === m.uid ? 'active' : '') + '" data-uid="' + m.uid + '">' +
     '<div class="correo-message-avatar">' + Utils.esc((m.remitenteNombre || m.remitente || '?').charAt(0).toUpperCase()) + '</div>' +
     '<div class="correo-message-main"><div class="correo-message-top"><span class="correo-message-sender">' + Utils.esc(m.remitenteNombre || m.remitente || 'Remitente desconocido') + '</span><span class="correo-message-date">' + Utils.esc(formatearFecha(m.fecha)) + '</span></div>' +
@@ -78,13 +92,14 @@ async function abrirMensaje(uid) {
   correoState.seleccionado = uid;
   renderMessages();
   const reader = document.getElementById('correoReader');
-  reader.innerHTML = '<div class="correo-empty"><i class="fas fa-spinner fa-spin"></i><p>Abriendo mensaje...</p></div>';
+  reader.innerHTML = '<div class="correo-empty"><span class="correo-spinner correo-spinner-dark"></span><p>Abriendo mensaje...</p></div>';
   try {
     const m = await API.get('/correo/mensajes/' + uid + '?carpeta=' + encodeURIComponent(correoState.carpeta));
     renderReader(m);
     const row = correoState.mensajes.find(x => x.uid === uid);
     if (row) row.leido = true;
     renderMessages();
+    notificarCorreoActualizado();
   } catch (error) { reader.innerHTML = '<div class="correo-error">' + Utils.esc(error.message) + '</div>'; }
 }
 
@@ -108,13 +123,13 @@ function manejarReaderClick(e) {
 
 async function marcarNoLeido() {
   if (!correoState.seleccionado) return;
-  try { await API.patch('/correo/mensajes/' + correoState.seleccionado + '/leido?valor=false&carpeta=' + encodeURIComponent(correoState.carpeta)); Utils.showToast('Mensaje marcado como no leído', 'success'); correoState.seleccionado = null; renderReaderEmpty(); cargarMensajes(); } catch (error) { Utils.showToast(error.message, 'error'); }
+  try { await API.patch('/correo/mensajes/' + correoState.seleccionado + '/leido?valor=false&carpeta=' + encodeURIComponent(correoState.carpeta)); Utils.showToast('Mensaje marcado como no leído', 'success'); correoState.seleccionado = null; renderReaderEmpty(); cargarMensajes(); notificarCorreoActualizado(); } catch (error) { Utils.showToast(error.message, 'error'); }
 }
 
 async function moverMensaje() {
   const destino = document.querySelector('[data-move-select]')?.value;
   if (!destino || !correoState.seleccionado) return;
-  try { await API.post('/correo/mensajes/' + correoState.seleccionado + '/mover?carpeta=' + encodeURIComponent(correoState.carpeta) + '&destino=' + encodeURIComponent(destino), {}); Utils.showToast('Mensaje movido', 'success'); correoState.seleccionado = null; renderReaderEmpty(); cargarMensajes(); } catch (error) { Utils.showToast(error.message, 'error'); }
+  try { await API.post('/correo/mensajes/' + correoState.seleccionado + '/mover?carpeta=' + encodeURIComponent(correoState.carpeta) + '&destino=' + encodeURIComponent(destino), {}); Utils.showToast('Mensaje movido', 'success'); correoState.seleccionado = null; renderReaderEmpty(); cargarMensajes(); notificarCorreoActualizado(); } catch (error) { Utils.showToast(error.message, 'error'); }
 }
 
 function abrirRedactor(values = {}) {
@@ -137,15 +152,16 @@ async function enviarCorreo(borrador) {
   Array.from(document.getElementById('correoArchivos').files || []).forEach(file => form.append('archivos', file));
   const button = borrador ? document.getElementById('btnCorreoDraft') : document.getElementById('btnCorreoSend');
   button.disabled = true;
-  try { await API.requestUpload(borrador ? '/correo/borradores' : '/correo/enviar', form); bootstrap.Modal.getInstance(document.getElementById('correoComposeModal'))?.hide(); Utils.showToast(borrador ? 'Borrador guardado' : 'Correo enviado', 'success'); if (!borrador) { correoState.carpeta = carpetaEnviados(); correoState.pagina = 0; renderFolders(); cargarMensajes(); } } catch (error) { Utils.showToast(error.message, 'error'); } finally { button.disabled = false; }
+  try { await API.requestUpload(borrador ? '/correo/borradores' : '/correo/enviar', form); bootstrap.Modal.getInstance(document.getElementById('correoComposeModal'))?.hide(); Utils.showToast(borrador ? 'Borrador guardado' : 'Correo enviado', 'success'); if (!borrador) { correoState.carpeta = carpetaEnviados(); correoState.pagina = 0; renderFolders(); cargarMensajes(); } notificarCorreoActualizado(); } catch (error) { Utils.showToast(error.message, 'error'); } finally { button.disabled = false; }
 }
 
 function responder(todos) { const m = correoState.mensajes.find(x => x.uid === correoState.seleccionado); if (!m) return; abrirRedactor({ title: 'Responder', para: m.remitente, cc: todos ? m.para : '', asunto: m.asunto?.toLowerCase().startsWith('re:') ? m.asunto : 'Re: ' + m.asunto, cuerpo: '\n\n' }); }
 function reenviar() { const m = correoState.mensajes.find(x => x.uid === correoState.seleccionado); if (!m) return; abrirRedactor({ title: 'Reenviar', asunto: m.asunto?.toLowerCase().startsWith('fwd:') ? m.asunto : 'Fwd: ' + m.asunto, cuerpo: '\n\n--- Mensaje reenviado ---\nDe: ' + m.remitente + '\n\n' + (m.vistaPrevia || '') }); }
-async function eliminarMensaje() { if (!correoState.seleccionado || !(await Utils.confirmAction('¿Eliminar este mensaje?', 'Eliminar correo', 'Eliminar'))) return; try { await API.del('/correo/mensajes/' + correoState.seleccionado + '?carpeta=' + encodeURIComponent(correoState.carpeta)); Utils.showToast('Mensaje eliminado', 'success'); correoState.seleccionado = null; renderReaderEmpty(); cargarMensajes(); } catch (error) { Utils.showToast(error.message, 'error'); } }
+async function eliminarMensaje() { if (!correoState.seleccionado || !(await Utils.confirmAction('¿Eliminar este mensaje?', 'Eliminar correo', 'Eliminar'))) return; try { await API.del('/correo/mensajes/' + correoState.seleccionado + '?carpeta=' + encodeURIComponent(correoState.carpeta)); Utils.showToast('Mensaje eliminado', 'success'); correoState.seleccionado = null; renderReaderEmpty(); cargarMensajes(); notificarCorreoActualizado(); } catch (error) { Utils.showToast(error.message, 'error'); } }
 async function descargarAdjunto(uid, id) { try { const blob = await API.download('/correo/mensajes/' + uid + '/adjuntos/' + encodeURIComponent(id) + '?carpeta=' + encodeURIComponent(correoState.carpeta)); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'adjunto'; a.click(); URL.revokeObjectURL(url); } catch (error) { Utils.showToast(error.message, 'error'); } }
-function renderReaderEmpty() { document.getElementById('correoReader').innerHTML = '<div class="correo-empty"><i class="fas fa-envelope-open-text"></i><p>Selecciona un mensaje para leerlo</p></div>'; }
+function renderReaderEmpty() { document.getElementById('correoReader').innerHTML = '<div class="correo-empty correo-reader-empty"><div class="correo-empty-art"><i class="fas fa-envelope-open-text"></i></div><strong>Tu espacio de lectura</strong><p>Selecciona un mensaje para ver su contenido.</p></div>'; }
 function carpetaEnviados() { return correoState.carpetas.find(x => /sent|enviado/i.test(x.nombre))?.nombre || correoState.carpeta; }
+function notificarCorreoActualizado() { window.dispatchEvent(new CustomEvent('siga:correo-updated')); }
 function iconoCarpeta(folder) { const n = (folder.nombre || '').toLowerCase(); if (n === 'inbox') return 'fa-inbox'; if (/sent|enviado/.test(n)) return 'fa-paper-plane'; if (/draft|borrador/.test(n)) return 'fa-file-alt'; if (/trash|papel/.test(n)) return 'fa-trash'; if (/spam/.test(n)) return 'fa-ban'; return 'fa-folder'; }
 function formatearFecha(value) { if (!value) return ''; const date = new Date(value); return date.toLocaleDateString('es-MX', { day: '2-digit', month: 'short' }); }
 function formatoTamano(bytes) { if (!bytes) return '0 B'; if (bytes < 1024) return bytes + ' B'; if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB'; return (bytes / 1048576).toFixed(1) + ' MB'; }

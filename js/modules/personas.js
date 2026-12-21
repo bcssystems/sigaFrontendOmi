@@ -1,4 +1,4 @@
-let state = { data: [], currentPage: 0, totalPages: 0, pageSize: 10, editingId: null, verInactivas: false, detallePersonaId: null };
+let state = { data: [], currentPage: 0, totalPages: 0, pageSize: 10, editingId: null, verInactivas: false, detallePersonaId: null, documentosPersonaId: null, tiposDocumento: [], documentos: [], cameraStream: null, cameraTipo: null, subiendoDocumento: false };
 let roles = [];
 let permisosPorModulo = {};
 
@@ -34,6 +34,9 @@ function bindEvents() {
       abrirModal(state.detallePersonaId);
     }
   });
+  document.getElementById('btnCerrarCamaraDocumento')?.addEventListener('click', detenerCamaraDocumento);
+  document.getElementById('btnCapturarDocumento')?.addEventListener('click', capturarDocumento);
+  document.getElementById('personaDocumentosModal')?.addEventListener('hidden.bs.modal', detenerCamaraDocumento);
   document.querySelectorAll('.horario-persona-dia .hp-activo').forEach(check => check.addEventListener('change', () => {
     const row = check.closest('.horario-persona-dia');
     row.querySelectorAll('input[type="time"]').forEach(input => { input.disabled = !check.checked; if (!check.checked) input.value = ''; });
@@ -151,6 +154,9 @@ function abrirAccionesPersona(anchor, id) {
   const items = [
     { icon: 'fa-eye', text: 'Ver', color: 'var(--info)', onClick: () => abrirDetallePersona(id) },
   ];
+  if (Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER')) {
+    items.push({ icon: 'fa-folder-open', text: 'Ver documentos', color: 'var(--primary)', onClick: () => abrirDocumentos(id) });
+  }
   if (Utils.hasPermiso('PERSONAS_EDITAR')) {
     items.push({ icon: 'fa-edit', text: 'Editar', color: 'var(--primary)', onClick: () => abrirModal(id) });
   }
@@ -372,6 +378,7 @@ async function guardarPersona() {
     return;
   }
 
+  let expedientePendienteId = null;
   try {
     const horario = obtenerHorarioUsuario(data.usuario);
     const sueldoHora = calcularSueldoHora(data.sueldoSemanal, horario);
@@ -385,13 +392,21 @@ async function guardarPersona() {
       const newId = created?.idPersona;
       if (created?.usuario) {
         data.usuario = created.usuario;
-        horario.nombre = 'Horario - ' + created.usuario;
+        if (horario) horario.nombre = 'Horario - ' + created.usuario;
         document.getElementById('personaUsuario').value = created.usuario;
       }
-      if (newId) await guardarHorarioUsuario(newId, horario);
+      if (newId && horario?.dias?.length) await guardarHorarioUsuario(newId, horario);
       Utils.showToast('Usuario creado', 'success');
+      if (newId && Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER') && Utils.hasPermiso('PERSONAS_DOCUMENTOS_SUBIR')) {
+        const subirDocumentos = await Utils.confirmAction('¿Deseas subir ahora los documentos del empleado?', 'Expediente del empleado', 'Subir documentos');
+        if (subirDocumentos) expedientePendienteId = newId;
+      }
     }
-    bootstrap.Modal.getInstance(document.getElementById('personaModal'))?.hide();
+    const personaModal = document.getElementById('personaModal');
+    if (expedientePendienteId && personaModal) {
+      personaModal.addEventListener('hidden.bs.modal', () => abrirDocumentos(expedientePendienteId), { once: true });
+    }
+    bootstrap.Modal.getInstance(personaModal)?.hide();
     cargarPersonas(state.currentPage);
   } catch (err) { Utils.showToast(err.message, 'error'); }
 }
@@ -494,11 +509,14 @@ function obtenerHorarioUsuario(nombreUsuario) {
     if ((breakInicio && !breakFin) || (!breakInicio && breakFin) || (breakInicio && breakInicio >= breakFin)) throw new Error('El descanso de ' + row.dataset.dia + ' es inválido');
     dias.push({ dia: row.dataset.dia, entrada, salida, breaks: breakInicio ? [{ inicio: breakInicio, fin: breakFin }] : [] });
   });
-  if (!dias.length) throw new Error('Selecciona al menos un día para el horario del usuario');
-  return { nombre: 'Horario - ' + nombreUsuario, dias };
+  return dias.length ? { nombre: 'Horario - ' + nombreUsuario, dias } : null;
 }
 
 async function guardarHorarioUsuario(personaId, horarioData) {
+  if (!horarioData?.dias?.length) {
+    await API.del('/personas/' + personaId + '/horario');
+    return;
+  }
   const horario = await API.post('/horarios', horarioData);
   await API.guardarHorarioEmpleado(personaId, { horarioId: horario.idHorario });
 }
@@ -510,5 +528,175 @@ async function confirmarEliminar(id) {
     await API.del('/personas/' + id);
     Utils.showToast('Usuario desactivado', 'success');
     cargarPersonas(state.currentPage);
+  } catch (err) { Utils.showToast(err.message, 'error'); }
+}
+
+async function abrirDocumentos(id) {
+  if (!Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER')) {
+    Utils.showToast('No tienes permiso para ver expedientes', 'warning');
+    return;
+  }
+  const persona = (state.data || []).find(p => p.idPersona === Number(id));
+  state.documentosPersonaId = Number(id);
+  state.documentos = [];
+  state.tiposDocumento = [];
+  const title = document.getElementById('personaDocumentosTitle');
+  const subtitle = document.getElementById('personaDocumentosSubtitle');
+  if (title) title.textContent = persona ? 'Expediente de ' + persona.nombre + ' ' + persona.apellido : 'Expediente del empleado';
+  if (subtitle) subtitle.textContent = persona ? persona.usuario : 'Los archivos solo están disponibles para usuarios autorizados.';
+  document.getElementById('personaDocumentosGrid').innerHTML = '<div class="documentos-loading"><span class="spinner-border spinner-border-sm text-primary"></span> Cargando expediente...</div>';
+  new bootstrap.Modal(document.getElementById('personaDocumentosModal')).show();
+  await cargarDocumentos();
+}
+
+async function cargarDocumentos() {
+  if (!state.documentosPersonaId) return;
+  try {
+    const [tipos, documentos] = await Promise.all([
+      API.get('/personas/documentos/tipos'),
+      API.get('/personas/' + state.documentosPersonaId + '/documentos'),
+    ]);
+    state.tiposDocumento = tipos || [];
+    state.documentos = documentos || [];
+    renderDocumentos();
+  } catch (err) {
+    document.getElementById('personaDocumentosGrid').innerHTML = '<div class="documentos-loading text-danger"><i class="fas fa-exclamation-triangle me-1"></i>' + Utils.esc(err.message) + '</div>';
+  }
+}
+
+function renderDocumentos() {
+  const grid = document.getElementById('personaDocumentosGrid');
+  if (!grid) return;
+  const documentosMap = new Map((state.documentos || []).map(d => [d.tipo, d]));
+  const total = (state.tiposDocumento || []).length;
+  const cargados = (state.documentos || []).length;
+  const progress = document.getElementById('personaDocumentosProgress');
+  if (progress) progress.textContent = cargados + ' de ' + total + ' cargados';
+  if (!total) { grid.innerHTML = '<div class="documentos-loading">No hay tipos de documento configurados.</div>'; return; }
+
+  grid.innerHTML = state.tiposDocumento.map(tipo => {
+    const doc = documentosMap.get(tipo.tipo);
+    const icon = tipo.tipo === 'FOTO' ? 'fa-camera' : tipo.tipo.includes('CURP') ? 'fa-address-card' : tipo.tipo.includes('BANCO') ? 'fa-university' : 'fa-file-alt';
+    const optional = tipo.opcional ? '<span class="badge bg-light text-muted documento-status">Opcional</span>' : '';
+    const file = doc
+      ? '<div class="documento-card-file" title="' + Utils.esc(doc.nombreArchivo) + '"><i class="fas fa-paperclip"></i><span class="text-truncate">' + Utils.esc(doc.nombreArchivo) + '</span></div>'
+      : '<div class="documento-card-file text-muted"><i class="fas fa-clock"></i><span>Pendiente de cargar</span></div>';
+    const view = doc ? '<button type="button" class="btn btn-outline-secondary doc-action" data-doc-action="view" data-doc-type="' + tipo.tipo + '"><i class="fas fa-eye me-1"></i> Ver</button>' : '';
+    const upload = Utils.hasPermiso('PERSONAS_DOCUMENTOS_SUBIR')
+      ? '<button type="button" class="btn btn-outline-primary doc-action" data-doc-action="upload" data-doc-type="' + tipo.tipo + '"><i class="fas fa-upload me-1"></i> ' + (doc ? 'Reemplazar' : 'Subir') + '</button><button type="button" class="btn btn-outline-primary doc-action" data-doc-action="camera" data-doc-type="' + tipo.tipo + '" title="Tomar foto"><i class="fas fa-camera"></i></button>'
+      : '';
+    const remove = doc && Utils.hasPermiso('PERSONAS_DOCUMENTOS_ELIMINAR') ? '<button type="button" class="btn btn-outline-danger doc-action" data-doc-action="delete" data-doc-type="' + tipo.tipo + '" title="Eliminar"><i class="fas fa-trash"></i></button>' : '';
+    return '<article class="documento-card ' + (doc ? 'is-uploaded' : '') + '">' +
+      '<div class="documento-card-top"><div class="documento-icon"><i class="fas ' + icon + '"></i></div><div class="documento-card-title"><strong>' + Utils.esc(tipo.etiqueta) + '</strong><small>' + (doc ? 'Actualizado ' + Utils.formatDateTime(doc.fechaActualizacion) : 'Sin archivo') + '</small></div>' + optional + '</div>' +
+      file + '<div class="documento-card-actions">' + view + upload + remove + '</div></article>';
+  }).join('');
+
+  grid.querySelectorAll('.doc-action').forEach(button => button.addEventListener('click', () => {
+    const tipo = button.dataset.docType;
+    const action = button.dataset.docAction;
+    if (action === 'upload') seleccionarArchivoDocumento(tipo);
+    else if (action === 'camera') activarCamaraDocumento(tipo);
+    else if (action === 'view') verDocumento(tipo);
+    else if (action === 'delete') eliminarDocumento(tipo);
+  }));
+  setDocumentosAccionesBloqueadas(state.subiendoDocumento);
+}
+
+function setDocumentosAccionesBloqueadas(bloqueadas) {
+  document.querySelectorAll('#personaDocumentosGrid .doc-action, #btnCapturarDocumento').forEach(button => {
+    button.disabled = Boolean(bloqueadas);
+  });
+}
+
+function seleccionarArchivoDocumento(tipo) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.pdf,.jpg,.jpeg,.png,.webp,.heic,.doc,.docx,.xls,.xlsx,image/*,application/pdf';
+  input.addEventListener('change', () => { if (input.files?.[0]) subirDocumento(tipo, input.files[0]); });
+  input.click();
+}
+
+async function subirDocumento(tipo, archivo) {
+  if (!state.documentosPersonaId || !archivo || state.subiendoDocumento) return;
+  state.subiendoDocumento = true;
+  setDocumentosAccionesBloqueadas(true);
+  try {
+    const form = new FormData();
+    form.append('tipo', tipo);
+    form.append('archivo', archivo, archivo.name || tipo.toLowerCase() + '.jpg');
+    await API.upload('/personas/' + state.documentosPersonaId + '/documentos', form);
+    Utils.showToast('Documento guardado correctamente', 'success');
+    detenerCamaraDocumento();
+    await cargarDocumentos();
+  } catch (err) { Utils.showToast(err.message, 'error'); }
+  finally {
+    state.subiendoDocumento = false;
+    setDocumentosAccionesBloqueadas(false);
+  }
+}
+
+async function activarCamaraDocumento(tipo) {
+  if (!navigator.mediaDevices?.getUserMedia) { Utils.showToast('Este navegador no permite usar la cámara', 'warning'); return; }
+  try {
+    detenerCamaraDocumento();
+    state.cameraTipo = tipo;
+    const tipoDocumento = (state.tiposDocumento || []).find(item => item.tipo === tipo);
+    document.getElementById('documentoCameraLabel').textContent = 'Capturando: ' + (tipoDocumento?.etiqueta || tipo);
+    document.getElementById('documentoCameraMessage').textContent = 'Coloca el documento dentro del encuadre.';
+    document.getElementById('documentoCameraPanel').classList.remove('d-none');
+    const video = document.getElementById('documentoCameraPreview');
+    state.cameraStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    video.srcObject = state.cameraStream;
+    video.classList.remove('d-none');
+    document.getElementById('documentoCameraMessage')?.classList.add('d-none');
+    await video.play();
+  } catch (err) {
+    detenerCamaraDocumento();
+    Utils.showToast('No se pudo activar la cámara: ' + err.message, 'error');
+  }
+}
+
+function capturarDocumento() {
+  if (state.subiendoDocumento) return;
+  const video = document.getElementById('documentoCameraPreview');
+  if (!state.cameraStream || !video.videoWidth) { Utils.showToast('Activa la cámara antes de tomar la foto', 'warning'); return; }
+  const canvas = document.getElementById('documentoCameraCanvas');
+  canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.toBlob(blob => {
+    if (!blob) { Utils.showToast('No se pudo capturar la imagen', 'error'); return; }
+    subirDocumento(state.cameraTipo, new File([blob], state.cameraTipo.toLowerCase() + '-' + Date.now() + '.jpg', { type: 'image/jpeg' }));
+  }, 'image/jpeg', .92);
+}
+
+function detenerCamaraDocumento() {
+  state.cameraStream?.getTracks().forEach(track => track.stop());
+  state.cameraStream = null;
+  const video = document.getElementById('documentoCameraPreview');
+  if (video) { video.pause?.(); video.srcObject = null; video.classList.add('d-none'); }
+  document.getElementById('documentoCameraMessage')?.classList.remove('d-none');
+  document.getElementById('documentoCameraPanel')?.classList.add('d-none');
+}
+
+async function verDocumento(tipo) {
+  const doc = (state.documentos || []).find(item => item.tipo === tipo);
+  if (!doc) return;
+  const tab = window.open('about:blank', '_blank');
+  try {
+    const blob = await API.download(doc.descargaUrl);
+    const url = URL.createObjectURL(blob);
+    if (tab) tab.location.href = url;
+    else window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) { if (tab) tab.close(); Utils.showToast(err.message, 'error'); }
+}
+
+async function eliminarDocumento(tipo) {
+  const doc = (state.documentos || []).find(item => item.tipo === tipo);
+  if (!doc || !await Utils.confirmAction('¿Eliminar este documento del expediente?', 'Eliminar documento', 'Eliminar')) return;
+  try {
+    await API.del('/personas/' + state.documentosPersonaId + '/documentos/' + encodeURIComponent(tipo));
+    Utils.showToast('Documento eliminado', 'success');
+    await cargarDocumentos();
   } catch (err) { Utils.showToast(err.message, 'error'); }
 }
