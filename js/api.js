@@ -1,7 +1,9 @@
 const API = (() => {
-  const baseUrl = window.location.hostname === 'siga.omisoltec.mx'
-    ? `${window.location.origin}/api/v1`
-    : 'http://localhost:8021/api/v1';
+  const hostname = window.location.hostname;
+  const isLocalFrontend = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
+  const baseUrl = isLocalFrontend
+    ? `${window.location.protocol}//${hostname === '::1' || hostname === '[::1]' ? '[::1]' : hostname}:8021/api/v1`
+    : `${window.location.origin}/api/v1`;
   let csrfToken = null;
   let csrfPromise = null;
   let refreshPromise = null;
