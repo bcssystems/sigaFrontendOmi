@@ -13,6 +13,13 @@ const API = (() => {
   const authEndpoint = (endpoint) => /\/auth\/(login|refresh-token|logout|csrf)$/.test(endpoint);
   const mutation = (method) => !['GET', 'HEAD', 'OPTIONS'].includes(method);
 
+  function resolveApiUrl(endpoint) {
+    const value = String(endpoint || '');
+    if (/^https?:\/\//i.test(value)) return value;
+    const path = value.startsWith('/api/v1') ? value.substring('/api/v1'.length) : value;
+    return `${baseUrl}${path.startsWith('/') ? path : '/' + path}`;
+  }
+
   function cookie(name) {
     const prefix = `${name}=`;
     const value = document.cookie.split('; ').find(item => item.startsWith(prefix));
@@ -142,7 +149,7 @@ const API = (() => {
 
   async function downloadPost(endpoint, body, retry = true) {
     await csrf();
-    const response = await fetch(`${baseUrl}${endpoint}`, { method: 'POST', credentials: 'include', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': cookie('XSRF-TOKEN') || csrfToken } });
+    const response = await fetch(resolveApiUrl(endpoint), { method: 'POST', credentials: 'include', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': cookie('XSRF-TOKEN') || csrfToken } });
     if (response.status === 401 && retry) {
       try { await refresh(); return downloadPost(endpoint, body, false); }
       catch (_) { clearAuthState(true); throw new Error('Sesión expirada'); }
@@ -153,7 +160,7 @@ const API = (() => {
   }
 
   async function download(endpoint, retry = true) {
-    const response = await fetch(`${baseUrl}${endpoint}`, {
+    const response = await fetch(resolveApiUrl(endpoint), {
       method: 'GET', credentials: 'include', headers: { Accept: 'application/pdf,application/octet-stream' }
     });
     if (response.status === 401 && retry) {
