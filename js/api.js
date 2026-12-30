@@ -9,6 +9,8 @@ const API = (() => {
   let refreshPromise = null;
   let session = null;
   let expirationNotified = false;
+  const UPLOAD_MAX_BYTES = 50 * 1024 * 1024;
+  const UPLOAD_MAX_LABEL = '50 MB';
 
   const authEndpoint = (endpoint) => /\/auth\/(login|refresh-token|logout|csrf)$/.test(endpoint);
   const mutation = (method) => !['GET', 'HEAD', 'OPTIONS'].includes(method);
@@ -62,6 +64,33 @@ const API = (() => {
   }
 
   function setSession(data) { session = data || null; expirationNotified = false; }
+
+  function formatFileSize(bytes) {
+    const value = Number(bytes || 0);
+    if (value < 1024) return value + ' B';
+    if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB';
+    if (value < 1024 * 1024 * 1024) return (value / (1024 * 1024)).toFixed(2) + ' MB';
+    return (value / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  }
+
+  function uploadFiles(formData) {
+    if (typeof FormData === 'undefined' || !(formData instanceof FormData) || typeof formData.values !== 'function') return [];
+    return Array.from(formData.values()).filter(value => typeof File !== 'undefined' && value instanceof File);
+  }
+
+  function uploadSizeMessage(files, limitLabel = UPLOAD_MAX_LABEL) {
+    const total = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+    const detail = files.length === 1
+      ? `El archivo "${files[0].name || 'seleccionado'}" pesa ${formatFileSize(files[0].size)}.`
+      : `Los archivos seleccionados pesan ${formatFileSize(total)} en total.`;
+    return `${detail} La carga supera el límite máximo permitido de ${limitLabel}.`;
+  }
+
+  function validateUploadSize(formData) {
+    const files = uploadFiles(formData);
+    const total = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+    return total > UPLOAD_MAX_BYTES ? uploadSizeMessage(files) : null;
+  }
 
   async function refresh() {
     if (!refreshPromise) {
@@ -130,6 +159,12 @@ const API = (() => {
   }
 
   async function upload(endpoint, formData, retry = true) {
+    const localSizeError = validateUploadSize(formData);
+    if (localSizeError) {
+      const error = new Error(localSizeError);
+      error.code = 'FILE_TOO_LARGE';
+      throw error;
+    }
     await csrf();
     const response = await fetch(`${baseUrl}${endpoint}`, {
       method: 'POST', credentials: 'include', body: formData,
@@ -141,7 +176,12 @@ const API = (() => {
     }
     if (!response.ok) {
       let message = `Error ${response.status}`;
-      try { const error = await response.json(); message = error.message || error.error || message; } catch (_) {}
+      let payload = null;
+      try { payload = await response.json(); message = payload.message || payload.error || message; } catch (_) {}
+      if (response.status === 413) {
+        const files = uploadFiles(formData);
+        message = files.length ? uploadSizeMessage(files, payload?.maxSize || UPLOAD_MAX_LABEL) : `La carga supera el límite máximo permitido de ${payload?.maxSize || UPLOAD_MAX_LABEL}.`;
+      }
       throw new Error(message);
     }
     return response.status === 204 ? null : response.json();
@@ -200,6 +240,8 @@ const API = (() => {
     patch: (endpoint, body) => request(endpoint, { method: 'PATCH', body: body ? JSON.stringify(body) : undefined }),
     del: endpoint => request(endpoint, { method: 'DELETE' }),
     upload, downloadPost, download,
+    uploadMaxBytes: UPLOAD_MAX_BYTES,
+    formatFileSize,
     requestUpload: upload,
     request,
     entrada, salida, miTablero, miHorario, horarios, horarioEmpleado, guardarHorarioEmpleado,

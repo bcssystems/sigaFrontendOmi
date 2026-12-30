@@ -618,6 +618,10 @@ function seleccionarArchivoDocumento(tipo) {
 
 async function subirDocumento(tipo, archivo) {
   if (!state.documentosPersonaId || !archivo || state.subiendoDocumento) return;
+  if (archivo.size > API.uploadMaxBytes) {
+    Utils.showToast('El archivo "' + (archivo.name || 'seleccionado') + '" pesa ' + API.formatFileSize(archivo.size) + ' y supera el límite máximo permitido de 50 MB.', 'warning');
+    return;
+  }
   state.subiendoDocumento = true;
   setDocumentosAccionesBloqueadas(true);
   try {
