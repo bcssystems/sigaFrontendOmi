@@ -23,6 +23,7 @@ const Maker = (() => {
 
   async function init() {
     bindTabs();
+    prepararPermisos();
     try {
       await Promise.all([loadCatalog(), loadSettings()]);
       renderCalculator();
@@ -40,6 +41,17 @@ const Maker = (() => {
       renderCalculator();
       bindCalculator();
     }
+  }
+
+  function prepararPermisos() {
+    const hideTab = (tab, allowed) => {
+      if (!allowed) document.querySelector(`[data-maker-tab="${tab}"]`)?.closest('li')?.classList.add('d-none');
+    };
+    const puedeModulo = can('MAKER_VER');
+    hideTab('settings', can('MAKER_CONFIGURACION_VER'));
+    hideTab('notifications', can('MAKER_NOTIFICACIONES_VER'));
+    hideTab('filaments', puedeModulo);
+    hideTab('materials', puedeModulo);
   }
 
   async function loadCatalog() {

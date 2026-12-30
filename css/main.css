@@ -766,6 +766,41 @@ body {
   font-size: 0.85rem;
 }
 
+/* Encabezado y navegación compartidos por módulos con pestañas. */
+.module-page {
+  max-width: 1500px;
+  margin: 0 auto;
+}
+.module-page-header {
+  margin-bottom: .75rem;
+}
+.module-page-header h4 {
+  color: var(--text);
+}
+.module-tabs {
+  border-bottom-color: var(--border-light);
+  gap: 0;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  scrollbar-width: thin;
+}
+.module-tabs .nav-link {
+  color: var(--text-muted);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-size: .8rem;
+  font-weight: 600;
+  padding: .7rem .9rem;
+  white-space: nowrap;
+}
+.module-tabs .nav-link:hover,
+.module-tabs .nav-link.active {
+  color: var(--primary);
+  background: transparent;
+  border-bottom-color: var(--primary);
+}
+
 .filter-bar {
   display: flex;
   align-items: center;
