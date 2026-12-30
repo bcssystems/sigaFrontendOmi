@@ -28,7 +28,6 @@ function bindEvents() {
     document.querySelectorAll('[data-rh-tab]').forEach(item => item.classList.remove('active'));
     button.classList.add('active'); state.tab = button.dataset.rhTab; cargarTab(state.tab);
   }));
-  document.getElementById('btnRhRefresh')?.addEventListener('click', async () => { await cargarCatalogos(); cargarTab(state.tab); });
   document.getElementById('btnRhNew')?.addEventListener('click', abrirSolicitud);
   document.getElementById('btnRhSaveSolicitud')?.addEventListener('click', guardarSolicitud);
   document.getElementById('btnRhSaveArea')?.addEventListener('click', guardarArea);
