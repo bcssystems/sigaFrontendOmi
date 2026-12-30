@@ -1,1 +1,1 @@
-var PAYLOAD_VERSION = '3.4.27';
+var PAYLOAD_VERSION = '3.4.28';

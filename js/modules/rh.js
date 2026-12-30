@@ -1,7 +1,7 @@
 let state = {
   tab: 'solicitudes', areas: [], puestos: [], personas: [], roles: [], organizacion: [],
   flujos: [], solicitudes: [], horas: [], compendio: [], editAreaId: null,
-  editPuestoId: null, editOrgPersonaId: null, editFlujoId: null
+  editPuestoId: null, editOrgPersonaId: null, editFlujoId: null, editCompendioId: null, reemplazarCompendio: false
 };
 
 const can = permiso => Utils.hasPermiso(permiso);
@@ -37,6 +37,8 @@ function bindEvents() {
   document.getElementById('rhHoraCompensacion')?.addEventListener('change', actualizarCompensacionHora);
   document.getElementById('btnRhAddStep')?.addEventListener('click', () => agregarPasoFlujo());
   document.getElementById('btnRhSaveFlujo')?.addEventListener('click', guardarFlujo);
+  document.getElementById('btnRhSaveCompendio')?.addEventListener('click', guardarCompendio);
+  document.getElementById('rhCompendioRelacionado')?.addEventListener('change', event => { if (event.target.value) document.getElementById('rhCompendioFirma').checked = true; });
 }
 
 async function cargarCatalogos() {
@@ -118,8 +120,8 @@ function renderFlujos() {
 }
 
 function renderCompendio() {
-  const rows = state.compendio.map(item => `<tr><td><strong>${esc(item.titulo)}</strong><small class="d-block text-muted">${esc(item.nombreArchivo)}</small></td><td><span class="badge bg-light text-dark">${esc(item.categoria)}</span></td><td>v${item.version}</td><td>${item.requiereFirma ? `<span class="rh-status ${item.estadoFirma === 'FIRMADO' ? 'APROBADA' : 'PENDIENTE'}">${item.estadoFirma === 'FIRMADO' ? 'Firmado' : 'Firma requerida'}</span>` : '<span class="text-muted">No requerida</span>'}</td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="documento" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`).join('');
-  document.getElementById('rhContent').innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3"><div><h6 class="mb-1">Compendio general</h6><span class="rh-muted">Documentos institucionales para empleados autorizados</span></div>${can('RH_COMPENDIO_ADMIN') ? '<button class="btn btn-primary btn-sm" id="btnRhUploadDoc"><i class="fas fa-upload me-1"></i>Publicar documento</button>' : ''}</div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Documento</th><th>Categoría</th><th>Versión</th><th>Firma</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5"><div class="rh-empty">No hay documentos publicados</div></td></tr>'}</tbody></table></div></div>`;
+  const rows = state.compendio.map(item => `<tr><td><strong>${esc(item.titulo)}</strong><small class="d-block text-muted">${esc(item.nombreArchivo)}</small></td><td><span class="badge bg-light text-dark">${esc(item.categoria)}</span></td><td>v${item.version}</td><td>${item.requiereFirma ? `<span class="rh-status ${item.estadoFirma === 'FIRMADO' ? 'APROBADA' : 'PENDIENTE'}">${item.estadoFirma === 'FIRMADO' ? 'Firmado' : 'Firma requerida'}</span>` : '<span class="text-muted">No requerida</span>'}</td><td>${item.tipoDocumentoRelacionado ? `<small class="text-muted"><i class="fas fa-link me-1"></i>${esc(item.tipoDocumentoRelacionado)}</small>` : '<span class="text-muted">-</span>'}</td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="documento" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`).join('');
+  document.getElementById('rhContent').innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3"><div><h6 class="mb-1">Compendio general</h6><span class="rh-muted">Documentos institucionales para empleados autorizados</span></div>${can('RH_COMPENDIO_ADMIN') ? '<button class="btn btn-primary btn-sm" id="btnRhUploadDoc"><i class="fas fa-upload me-1"></i>Publicar documento</button>' : ''}</div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Documento</th><th>Categoría</th><th>Versión</th><th>Firma</th><th>Vínculo privado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="6"><div class="rh-empty">No hay documentos publicados</div></td></tr>'}</tbody></table></div></div>`;
   document.getElementById('btnRhUploadDoc')?.addEventListener('click', subirCompendio);
   bindKebabs();
 }
@@ -165,8 +167,7 @@ function actionsFor(kind, item) {
   }
   if (kind === 'documento') {
     const actions = [{ icon: 'fa-eye', text: 'Ver documento', color: 'var(--info)', onClick: () => verCompendio(item.id) }];
-    if (item.requiereFirma && item.estadoFirma !== 'FIRMADO' && can('RH_COMPENDIO_FIRMAR')) actions.push({ icon: 'fa-signature', text: 'Firmar con OTP', color: 'var(--primary)', onClick: () => firmarCompendio(item.id) });
-    if (can('RH_COMPENDIO_ADMIN')) { actions.push({ icon: 'fa-edit', text: 'Editar información', color: 'var(--primary)', onClick: () => editarCompendio(item) }); actions.push({ danger: true, icon: 'fa-trash', text: 'Eliminar', onClick: () => eliminarCompendio(item.id) }); }
+    if (can('RH_COMPENDIO_ADMIN')) { actions.push({ icon: 'fa-edit', text: 'Editar información', color: 'var(--primary)', onClick: () => editarCompendio(item) }); actions.push({ icon: 'fa-sync-alt', text: 'Reemplazar y crear versión', color: 'var(--primary)', onClick: () => reemplazarCompendio(item) }); actions.push({ icon: 'fa-history', text: 'Ver historial', color: 'var(--info)', onClick: () => verHistorialCompendio(item.id) }); actions.push({ danger: true, icon: 'fa-trash', text: 'Eliminar', onClick: () => eliminarCompendio(item.id) }); }
     return actions;
   }
   return [];
@@ -293,12 +294,36 @@ function verFlujo(item) { const steps = (item.pasos || []).map(step => `<li>${es
 async function eliminarFlujo(id) { if (!await Utils.confirmAction('¿Desactivar este flujo?', 'Confirmar acción', 'Desactivar')) return; try { await API.del(`/rh/flujos/${id}`); Utils.showToast('Flujo desactivado', 'success'); await cargarCatalogos(); cargarTab('flujos'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 async function reactivarFlujo(id) { try { await API.put(`/rh/flujos/${id}/reactivar`, {}); Utils.showToast('Flujo reactivado', 'success'); await cargarCatalogos(); cargarTab('flujos'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
-function subirCompendio() {
-  const input = document.createElement('input'); input.type = 'file'; input.accept = '.pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png'; input.addEventListener('change', async () => { const file = input.files?.[0]; if (!file) return; const titulo = await Utils.promptInput('Publicar documento', 'Título', file.name.replace(/\.[^.]+$/, '')); if (!titulo) return; const categoria = await Utils.promptInput('Categoría', 'Categoría del documento', 'Políticas'); if (!categoria) return; const requiereFirma = await Utils.confirmAction('¿Este documento requiere firma electrónica?', 'Firma OTP', 'Requiere firma'); const form = new FormData(); form.append('titulo', titulo); form.append('categoria', categoria); form.append('descripcion', ''); form.append('requiereLectura', 'false'); form.append('requiereFirma', String(requiereFirma)); form.append('archivo', file, file.name); try { await API.upload('/rh/compendio', form); Utils.showToast('Documento publicado', 'success'); cargarTab('compendio'); } catch (error) { Utils.showToast(error.message, 'error'); } }); input.click();
-}
+function subirCompendio() { abrirModalCompendio(); }
 async function verCompendio(id) { const item = state.compendio.find(value => Number(value.id) === Number(id)); if (!item) return; try { const blob = await API.download(item.descargaUrl); const url = URL.createObjectURL(blob); window.open(url, '_blank', 'noopener,noreferrer'); setTimeout(() => URL.revokeObjectURL(url), 60000); } catch (error) { Utils.showToast(error.message, 'error'); } }
-async function firmarCompendio(id) { try { await API.post(`/rh/compendio/${id}/firma/solicitar`, {}); const otp = await Utils.promptInput('Firma electrónica', 'Código OTP enviado a tu correo', ''); if (!otp) return; await API.post(`/rh/compendio/${id}/firma/confirmar`, { otp }); Utils.showToast('Documento firmado correctamente', 'success'); cargarTab('compendio'); } catch (error) { Utils.showToast(error.message, 'error'); } }
-async function editarCompendio(item) { const titulo = await Utils.promptInput('Editar documento', 'Título', item.titulo); if (!titulo) return; const categoria = await Utils.promptInput('Editar documento', 'Categoría', item.categoria); if (!categoria) return; try { await API.put(`/rh/compendio/${item.id}`, { titulo, categoria, descripcion: item.descripcion || '', publicado: true, requiereLectura: item.requiereLectura, requiereFirma: item.requiereFirma }); Utils.showToast('Documento actualizado', 'success'); cargarTab('compendio'); } catch (error) { Utils.showToast(error.message, 'error'); } }
+function abrirModalCompendio(item = null, reemplazar = false) {
+  state.editCompendioId = item?.id || null; state.reemplazarCompendio = Boolean(reemplazar);
+  const form = document.getElementById('rhCompendioForm'); form?.reset();
+  document.getElementById('rhCompendioModalTitle').textContent = reemplazar ? 'Reemplazar documento' : item ? 'Editar documento' : 'Publicar documento';
+  document.getElementById('rhCompendioTitulo').value = item?.titulo || '';
+  document.getElementById('rhCompendioCategoria').value = item?.categoria || '';
+  document.getElementById('rhCompendioDescripcion').value = item?.descripcion || '';
+  document.getElementById('rhCompendioLectura').checked = Boolean(item?.requiereLectura);
+  document.getElementById('rhCompendioFirma').checked = Boolean(item?.requiereFirma);
+  document.getElementById('rhCompendioRelacionado').value = item?.tipoDocumentoRelacionado || '';
+  document.getElementById('rhCompendioArchivo').required = !item || reemplazar;
+  document.getElementById('rhCompendioArchivoHelp').textContent = reemplazar ? 'El archivo nuevo se publicará como la siguiente versión y las firmas deberán realizarse nuevamente.' : item ? 'Déjalo vacío para conservar el archivo actual.' : 'Preferentemente PDF si requiere firma.';
+  modal('rhCompendioModal').show();
+}
+function editarCompendio(item) { abrirModalCompendio(item, false); }
+function reemplazarCompendio(item) { abrirModalCompendio(item, true); }
+async function guardarCompendio() {
+  const form = document.getElementById('rhCompendioForm'); if (!form.reportValidity()) return;
+  const file = document.getElementById('rhCompendioArchivo').files?.[0];
+  const payload = { titulo: document.getElementById('rhCompendioTitulo').value.trim(), categoria: document.getElementById('rhCompendioCategoria').value.trim(), descripcion: document.getElementById('rhCompendioDescripcion').value.trim(), publicado: true, requiereLectura: document.getElementById('rhCompendioLectura').checked, requiereFirma: document.getElementById('rhCompendioFirma').checked, tipoDocumentoRelacionado: document.getElementById('rhCompendioRelacionado').value || null };
+  try {
+    if (!state.editCompendioId) { const data = new FormData(); Object.entries(payload).forEach(([key, value]) => data.append(key, value == null ? '' : String(value))); data.append('archivo', file, file.name); await API.upload('/rh/compendio', data); Utils.showToast('Documento publicado', 'success'); }
+    else if (state.reemplazarCompendio) { const data = new FormData(); Object.entries(payload).forEach(([key, value]) => data.append(key, value == null ? '' : String(value))); data.append('archivo', file, file.name); await API.upload(`/rh/compendio/${state.editCompendioId}/reemplazar`, data); Utils.showToast('Nueva versión publicada', 'success'); }
+    else { await API.put(`/rh/compendio/${state.editCompendioId}`, payload); Utils.showToast('Información actualizada', 'success'); }
+    hideModal('rhCompendioModal'); cargarTab('compendio');
+  } catch (error) { Utils.showToast(error.message, 'error'); }
+}
+async function verHistorialCompendio(id) { try { const items = await API.get(`/rh/compendio/${id}/historial`); Utils.showDialog('Historial de versiones', `<div class="small">${(items || []).map(item => `<div class="border-bottom py-2"><strong>v${item.version}</strong> · ${esc(item.nombreArchivo)}<br><span class="text-muted">${item.vigente ? 'Vigente' : 'Histórica'} · ${item.fechaPublicacion ? Utils.formatDateTime(item.fechaPublicacion) : ''}</span></div>`).join('') || 'Sin historial'}</div>`); } catch (error) { Utils.showToast(error.message, 'error'); } }
 async function eliminarCompendio(id) { if (!await Utils.confirmAction('¿Eliminar este documento del compendio?', 'Confirmar acción', 'Eliminar')) return; try { await API.del(`/rh/compendio/${id}`); Utils.showToast('Documento eliminado', 'success'); cargarTab('compendio'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
 function fillSelect(id, items, key, label, empty = '') { const select = document.getElementById(id); if (!select) return; select.innerHTML = empty; items.forEach(item => { const option = document.createElement('option'); option.value = item[key]; option.textContent = label(item); select.appendChild(option); }); }

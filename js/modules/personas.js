@@ -1,9 +1,10 @@
-let state = { data: [], currentPage: 0, totalPages: 0, pageSize: 10, editingId: null, verInactivas: false, detallePersonaId: null, documentosPersonaId: null, tiposDocumento: [], documentos: [], cameraStream: null, cameraTipo: null, subiendoDocumento: false };
+let state = { data: [], currentPage: 0, totalPages: 0, pageSize: 10, editingId: null, verInactivas: false, detallePersonaId: null, documentosPersonaId: null, tiposDocumento: [], documentos: [], cameraStream: null, cameraTipo: null, subiendoDocumento: false, firmaTipo: null, firmaDibujando: false };
 let roles = [];
 let permisosPorModulo = {};
 
 export function init() {
   bindEvents();
+  configurarInteraccionFirma();
   cargarPersonas(0);
   cargarRolesYPermisos();
 }
@@ -14,6 +15,8 @@ function bindEvents() {
     if (btn) btn.style.display = 'none';
   }
   document.getElementById('btnNuevaPersona')?.addEventListener('click', () => abrirModal(null));
+  document.getElementById('btnGuardarFirmaDocumento')?.addEventListener('click', guardarFirmaDocumento);
+  document.getElementById('btnLimpiarFirmaDocumento')?.addEventListener('click', limpiarFirmaDocumento);
   document.getElementById('btnGuardarPersona')?.addEventListener('click', guardarPersona);
   document.getElementById('personaSueldoSemanal')?.addEventListener('input', actualizarSueldoHoraAutomatico);
   document.querySelectorAll('.horario-persona-dia input[type="time"]').forEach(input => input.addEventListener('input', actualizarSueldoHoraAutomatico));
@@ -154,7 +157,7 @@ function abrirAccionesPersona(anchor, id) {
   const items = [
     { icon: 'fa-eye', text: 'Ver', color: 'var(--info)', onClick: () => abrirDetallePersona(id) },
   ];
-  if (Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER')) {
+  if (Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER') || Utils.hasPermiso('RH_COMPENDIO_FIRMAR')) {
     items.push({ icon: 'fa-folder-open', text: 'Ver documentos', color: 'var(--primary)', onClick: () => abrirDocumentos(id) });
   }
   if (Utils.hasPermiso('PERSONAS_EDITAR')) {
@@ -397,7 +400,7 @@ async function guardarPersona() {
       }
       if (newId && horario?.dias?.length) await guardarHorarioUsuario(newId, horario);
       Utils.showToast('Usuario creado', 'success');
-      if (newId && Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER') && Utils.hasPermiso('PERSONAS_DOCUMENTOS_SUBIR')) {
+      if (newId && (Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER') || Utils.hasPermiso('RH_COMPENDIO_FIRMAR')) && Utils.hasPermiso('PERSONAS_DOCUMENTOS_SUBIR')) {
         const subirDocumentos = await Utils.confirmAction('¿Deseas subir ahora los documentos del empleado?', 'Expediente del empleado', 'Subir documentos');
         if (subirDocumentos) expedientePendienteId = newId;
       }
@@ -532,7 +535,7 @@ async function confirmarEliminar(id) {
 }
 
 async function abrirDocumentos(id) {
-  if (!Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER')) {
+  if (!Utils.hasPermiso('PERSONAS_DOCUMENTOS_VER') && !Utils.hasPermiso('RH_COMPENDIO_FIRMAR')) {
     Utils.showToast('No tienes permiso para ver expedientes', 'warning');
     return;
   }
@@ -569,25 +572,30 @@ function renderDocumentos() {
   if (!grid) return;
   const documentosMap = new Map((state.documentos || []).map(d => [d.tipo, d]));
   const total = (state.tiposDocumento || []).length;
-  const cargados = (state.documentos || []).length;
+  const cargados = (state.documentos || []).filter(d => d.id || d.firmaEstado === 'FIRMADO').length;
   const progress = document.getElementById('personaDocumentosProgress');
   if (progress) progress.textContent = cargados + ' de ' + total + ' cargados';
   if (!total) { grid.innerHTML = '<div class="documentos-loading">No hay tipos de documento configurados.</div>'; return; }
 
   grid.innerHTML = state.tiposDocumento.map(tipo => {
     const doc = documentosMap.get(tipo.tipo);
+    const hasFile = Boolean(doc?.id);
     const icon = tipo.tipo === 'FOTO' ? 'fa-camera' : tipo.tipo.includes('CURP') ? 'fa-address-card' : tipo.tipo.includes('BANCO') ? 'fa-university' : 'fa-file-alt';
     const optional = tipo.opcional ? '<span class="badge bg-light text-muted documento-status">Opcional</span>' : '';
-    const file = doc
+    const linkedSignature = Boolean(doc?.firmaRequerida || doc?.documentoCompendioId);
+    const firmado = doc?.firmaEstado === 'FIRMADO';
+    const file = hasFile
       ? '<div class="documento-card-file" title="' + Utils.esc(doc.nombreArchivo) + '"><i class="fas fa-paperclip"></i><span class="text-truncate">' + Utils.esc(doc.nombreArchivo) + '</span></div>'
-      : '<div class="documento-card-file text-muted"><i class="fas fa-clock"></i><span>Pendiente de cargar</span></div>';
-    const view = doc ? '<button type="button" class="btn btn-outline-secondary doc-action" data-doc-action="view" data-doc-type="' + tipo.tipo + '"><i class="fas fa-eye me-1"></i> Ver</button>' : '';
-    const upload = Utils.hasPermiso('PERSONAS_DOCUMENTOS_SUBIR')
-      ? '<button type="button" class="btn btn-outline-primary doc-action" data-doc-action="upload" data-doc-type="' + tipo.tipo + '"><i class="fas fa-upload me-1"></i> ' + (doc ? 'Reemplazar' : 'Subir') + '</button><button type="button" class="btn btn-outline-primary doc-action" data-doc-action="camera" data-doc-type="' + tipo.tipo + '" title="Tomar foto"><i class="fas fa-camera"></i></button>'
+      : linkedSignature ? '<div class="documento-card-file text-warning"><i class="fas fa-signature"></i><span>Pendiente de firma</span></div>' : '<div class="documento-card-file text-muted"><i class="fas fa-clock"></i><span>Pendiente de cargar</span></div>';
+    const view = hasFile ? '<button type="button" class="btn btn-outline-secondary doc-action" data-doc-action="view" data-doc-type="' + tipo.tipo + '"><i class="fas fa-eye me-1"></i> Ver</button>' : linkedSignature && doc?.documentoCompendioId ? '<button type="button" class="btn btn-outline-secondary doc-action" data-doc-action="view-linked" data-doc-type="' + tipo.tipo + '"><i class="fas fa-book-open me-1"></i> Leer</button>' : '';
+    const upload = linkedSignature
+      ? ((Utils.hasPermiso('PERSONAS_DOCUMENTOS_SUBIR') || Utils.hasPermiso('RH_COMPENDIO_FIRMAR')) && !firmado ? '<button type="button" class="btn btn-primary doc-action" data-doc-action="sign" data-doc-type="' + tipo.tipo + '"><i class="fas fa-signature me-1"></i> Firmar documento</button>' : '')
+      : Utils.hasPermiso('PERSONAS_DOCUMENTOS_SUBIR')
+      ? '<button type="button" class="btn btn-outline-primary doc-action" data-doc-action="upload" data-doc-type="' + tipo.tipo + '"><i class="fas fa-upload me-1"></i> ' + (hasFile ? 'Reemplazar' : 'Subir') + '</button><button type="button" class="btn btn-outline-primary doc-action" data-doc-action="camera" data-doc-type="' + tipo.tipo + '" title="Tomar foto"><i class="fas fa-camera"></i></button>'
       : '';
-    const remove = doc && Utils.hasPermiso('PERSONAS_DOCUMENTOS_ELIMINAR') ? '<button type="button" class="btn btn-outline-danger doc-action" data-doc-action="delete" data-doc-type="' + tipo.tipo + '" title="Eliminar"><i class="fas fa-trash"></i></button>' : '';
-    return '<article class="documento-card ' + (doc ? 'is-uploaded' : '') + '">' +
-      '<div class="documento-card-top"><div class="documento-icon"><i class="fas ' + icon + '"></i></div><div class="documento-card-title"><strong>' + Utils.esc(tipo.etiqueta) + '</strong><small>' + (doc ? 'Actualizado ' + Utils.formatDateTime(doc.fechaActualizacion) : 'Sin archivo') + '</small></div>' + optional + '</div>' +
+    const remove = hasFile && !linkedSignature && Utils.hasPermiso('PERSONAS_DOCUMENTOS_ELIMINAR') ? '<button type="button" class="btn btn-outline-danger doc-action" data-doc-action="delete" data-doc-type="' + tipo.tipo + '" title="Eliminar"><i class="fas fa-trash"></i></button>' : '';
+    return '<article class="documento-card ' + (hasFile ? 'is-uploaded' : '') + '">' +
+      '<div class="documento-card-top"><div class="documento-icon"><i class="fas ' + icon + '"></i></div><div class="documento-card-title"><strong>' + Utils.esc(tipo.etiqueta) + '</strong><small>' + (firmado ? 'Firmado ' + Utils.formatDateTime(doc.fechaActualizacion) : hasFile ? 'Actualizado ' + Utils.formatDateTime(doc.fechaActualizacion) : linkedSignature ? 'Requiere firma' : 'Sin archivo') + '</small></div>' + optional + '</div>' +
       file + '<div class="documento-card-actions">' + view + upload + remove + '</div></article>';
   }).join('');
 
@@ -597,6 +605,8 @@ function renderDocumentos() {
     if (action === 'upload') seleccionarArchivoDocumento(tipo);
     else if (action === 'camera') activarCamaraDocumento(tipo);
     else if (action === 'view') verDocumento(tipo);
+    else if (action === 'view-linked') verDocumentoVinculado(tipo);
+    else if (action === 'sign') abrirFirmaDocumento(tipo);
     else if (action === 'delete') eliminarDocumento(tipo);
   }));
   setDocumentosAccionesBloqueadas(state.subiendoDocumento);
@@ -693,6 +703,74 @@ async function verDocumento(tipo) {
     else window.open(url, '_blank', 'noopener,noreferrer');
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (err) { if (tab) tab.close(); Utils.showToast(err.message, 'error'); }
+}
+
+async function verDocumentoVinculado(tipo) {
+  const doc = (state.documentos || []).find(item => item.tipo === tipo);
+  if (!doc?.documentoCompendioId) return;
+  const tab = window.open('about:blank', '_blank');
+  try {
+    const blob = await API.download('/rh/compendio/' + doc.documentoCompendioId + '/descarga');
+    const url = URL.createObjectURL(blob); if (tab) tab.location.href = url; else window.open(url, '_blank', 'noopener,noreferrer');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (err) { if (tab) tab.close(); Utils.showToast(err.message, 'error'); }
+}
+
+function prepararCanvasFirma() {
+  const canvas = document.getElementById('personaFirmaCanvas');
+  if (!canvas) return null;
+  const ratio = Math.max(window.devicePixelRatio || 1, 1);
+  const rect = canvas.getBoundingClientRect();
+  canvas.width = Math.round(rect.width * ratio); canvas.height = Math.round(rect.height * ratio);
+  const context = canvas.getContext('2d'); context.setTransform(ratio, 0, 0, ratio, 0, 0);
+  context.fillStyle = '#fff'; context.fillRect(0, 0, rect.width, rect.height);
+  context.strokeStyle = '#173b72'; context.lineWidth = 2.2; context.lineCap = 'round'; context.lineJoin = 'round';
+  return { canvas, context, rect };
+}
+
+function abrirFirmaDocumento(tipo) {
+  const doc = (state.documentos || []).find(item => item.tipo === tipo);
+  const tipoDocumento = (state.tiposDocumento || []).find(item => item.tipo === tipo);
+  state.firmaTipo = tipo; state.firmaDibujando = false;
+  document.getElementById('personaFirmaTitulo').textContent = 'Firmar ' + (tipoDocumento?.etiqueta || tipo);
+  document.getElementById('personaFirmaDescripcion').textContent = doc?.documentoCompendioTitulo ? 'Firma el documento: ' + doc.documentoCompendioTitulo : 'Dibuja tu firma con el dedo, mouse o lápiz.';
+  const modalElement = document.getElementById('personaFirmaModal');
+  bootstrap.Modal.getOrCreateInstance(modalElement).show();
+  modalElement.addEventListener('shown.bs.modal', () => prepararCanvasFirma(), { once: true });
+}
+
+function limpiarFirmaDocumento() { prepararCanvasFirma(); }
+
+function obtenerPuntoFirma(event, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const touch = event.touches?.[0] || event;
+  return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+}
+
+function configurarInteraccionFirma() {
+  const canvas = document.getElementById('personaFirmaCanvas'); if (!canvas) return;
+  const comenzar = event => { event.preventDefault(); const context = canvas.getContext('2d'); context.beginPath(); const point = obtenerPuntoFirma(event, canvas); context.moveTo(point.x, point.y); state.firmaDibujando = true; };
+  const dibujar = event => { if (!state.firmaDibujando) return; event.preventDefault(); const context = canvas.getContext('2d'); const point = obtenerPuntoFirma(event, canvas); context.lineTo(point.x, point.y); context.stroke(); };
+  const terminar = () => { state.firmaDibujando = false; };
+  canvas.addEventListener('mousedown', comenzar); canvas.addEventListener('mousemove', dibujar); window.addEventListener('mouseup', terminar);
+  canvas.addEventListener('touchstart', comenzar, { passive: false }); canvas.addEventListener('touchmove', dibujar, { passive: false }); canvas.addEventListener('touchend', terminar);
+}
+
+async function guardarFirmaDocumento() {
+  const canvas = document.getElementById('personaFirmaCanvas');
+  if (!canvas || !state.documentosPersonaId || !state.firmaTipo) return;
+  const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+  let marcada = false; for (let i = 0; i < pixels.length; i += 4) { if (pixels[i] < 245 || pixels[i + 1] < 245 || pixels[i + 2] < 245) { marcada = true; break; } }
+  if (!marcada) return Utils.showToast('Dibuja tu firma antes de continuar', 'warning');
+  const button = document.getElementById('btnGuardarFirmaDocumento'); button.disabled = true;
+  try {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const form = new FormData(); form.append('firma', blob, 'firma.png');
+    await API.upload('/personas/' + state.documentosPersonaId + '/documentos/' + encodeURIComponent(state.firmaTipo) + '/firmar', form);
+    bootstrap.Modal.getInstance(document.getElementById('personaFirmaModal'))?.hide();
+    Utils.showToast('Documento firmado correctamente', 'success'); await cargarDocumentos();
+  } catch (err) { Utils.showToast(err.message, 'error'); }
+  finally { button.disabled = false; }
 }
 
 async function eliminarDocumento(tipo) {
