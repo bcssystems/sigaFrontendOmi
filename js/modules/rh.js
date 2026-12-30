@@ -181,7 +181,7 @@ function actionsFor(kind, item) {
     return actions;
   }
   if (kind === 'area') {
-    const actions = [{ icon: 'fa-list', text: 'Ver puestos', color: 'var(--info)', onClick: () => verPuestosArea(item) }];
+    const actions = [{ icon: 'fa-list-alt', text: 'Ver detalle', color: 'var(--info)', onClick: () => verDetalleArea(item) }];
     if (can('RH_ORGANIZACION_ADMIN')) {
       actions.push({ icon: 'fa-id-badge', text: 'Nuevo puesto', color: 'var(--primary)', onClick: () => abrirPuesto(item.id) });
       actions.push({ icon: 'fa-user-tag', text: 'Asignar empleado', color: 'var(--primary)', onClick: () => abrirOrganizacion(item.id) });
@@ -282,13 +282,40 @@ async function eliminarArea(id) {
 }
 async function reactivarArea(id) { try { await API.put(`/rh/areas/${id}/reactivar`, {}); Utils.showToast('Área reactivada', 'success'); await cargarCatalogos(); cargarTab('organizacion'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
-function verPuestosArea(area) {
+function cerrarDetalleArea() {
+  document.getElementById('dynamicDialog')?.remove();
+  Utils.cerrarMenuKebab?.();
+}
+
+function verDetalleArea(area) {
+  const admin = can('RH_ORGANIZACION_ADMIN');
   const puestos = state.puestos.filter(item => Number(item.areaId) === Number(area.id));
-  const rows = puestos.map(item => `<tr><td><strong>${esc(item.nombre)}</strong><small class="d-block text-muted">${esc(item.descripcion || '')}</small></td><td><span class="rh-status ${item.activo ? 'APROBADA' : 'CANCELADA'}">${item.activo ? 'Activo' : 'Inactivo'}</span></td>${can('RH_ORGANIZACION_ADMIN') ? `<td class="text-end"><button class="btn btn-sm btn-outline-primary" data-rh-area-puesto-edit="${item.id}"><i class="fas fa-edit me-1"></i>Editar</button></td>` : ''}</tr>`).join('');
-  Utils.showDialog('Puestos de ' + esc(area.nombre), `<div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Puesto</th><th>Estado</th>${can('RH_ORGANIZACION_ADMIN') ? '<th></th>' : ''}</tr></thead><tbody>${rows || `<tr><td colspan="${can('RH_ORGANIZACION_ADMIN') ? 3 : 2}"><div class="rh-empty">No hay puestos en esta área</div></td></tr>`}</tbody></table></div>`);
-  document.querySelectorAll('[data-rh-area-puesto-edit]').forEach(button => button.addEventListener('click', () => {
-    document.getElementById('dynamicDialog')?.remove();
-    abrirPuesto(area.id, Number(button.dataset.rhAreaPuestoEdit));
+  const empleadosArea = state.organizacion.filter(item => Number(item.areaId) === Number(area.id));
+  const puestoSections = puestos.map(puesto => {
+    const empleados = empleadosArea.filter(item => Number(item.puestoId) === Number(puesto.id));
+    const empleadosHtml = empleados.map(empleado => `<div class="d-flex align-items-center justify-content-between gap-2 border-top py-2"><div><strong>${esc(empleado.personaNombre)}</strong><small class="d-block text-muted">${esc(empleado.usuario || '')}${empleado.fechaIngreso ? ` · Ingreso: ${Utils.formatDate(empleado.fechaIngreso)}` : ''}</small></div>${admin ? `<button class="btn-kebab-toggle rh-detail-kebab" data-rh-detail-kind="empleado" data-rh-detail-id="${empleado.personaId}" title="Acciones del empleado"><i class="fas fa-ellipsis-v"></i></button>` : ''}</div>`).join('');
+    return `<div class="border rounded p-3 mb-3"><div class="d-flex align-items-start justify-content-between gap-2"><div><strong>${esc(puesto.nombre)}</strong><small class="d-block text-muted">${esc(puesto.descripcion || 'Sin descripción')}</small><span class="rh-status ${puesto.activo ? 'APROBADA' : 'CANCELADA'} mt-2 d-inline-block">${puesto.activo ? 'Activo' : 'Inactivo'}</span></div>${admin ? `<button class="btn-kebab-toggle rh-detail-kebab" data-rh-detail-kind="puesto" data-rh-detail-id="${puesto.id}" title="Acciones del puesto"><i class="fas fa-ellipsis-v"></i></button>` : ''}</div><div class="mt-2">${empleadosHtml || '<small class="text-muted">No hay empleados asignados a este puesto</small>'}</div></div>`;
+  }).join('');
+  const sinPuesto = empleadosArea.filter(item => !item.puestoId);
+  const sinPuestoHtml = sinPuesto.length ? `<div class="border rounded p-3 mb-3"><strong>Empleados sin puesto</strong>${sinPuesto.map(empleado => `<div class="d-flex align-items-center justify-content-between gap-2 border-top py-2"><div><strong>${esc(empleado.personaNombre)}</strong><small class="d-block text-muted">${esc(empleado.usuario || '')}</small></div>${admin ? `<button class="btn-kebab-toggle rh-detail-kebab" data-rh-detail-kind="empleado" data-rh-detail-id="${empleado.personaId}" title="Acciones del empleado"><i class="fas fa-ellipsis-v"></i></button>` : ''}</div>`).join('')}</div>` : '';
+  const acciones = admin ? '<div class="d-flex justify-content-end mb-3"><button class="btn btn-sm btn-primary" id="btnRhDetalleAsignar"><i class="fas fa-user-tag me-1"></i>Asignar empleado</button></div>' : '';
+  Utils.showDialog('Detalle de ' + esc(area.nombre), `<div class="small mb-3"><div><strong>Área padre:</strong> ${esc(area.areaPadreNombre || 'Sin área padre')}</div><div><strong>Responsable:</strong> ${esc(area.responsableNombre || 'Sin responsable')}</div><div><strong>Estado:</strong> ${area.activo ? 'Activo' : 'Inactivo'}</div></div>${acciones}<h6 class="fw-bold">Puestos y empleados</h6>${puestoSections || '<div class="rh-empty">No hay puestos registrados en esta área</div>'}${sinPuestoHtml}`);
+  document.getElementById('btnRhDetalleAsignar')?.addEventListener('click', () => { cerrarDetalleArea(); abrirOrganizacion(area.id); });
+  document.querySelectorAll('.rh-detail-kebab').forEach(button => button.addEventListener('click', () => {
+    const id = Number(button.dataset.rhDetailId);
+    const kind = button.dataset.rhDetailKind;
+    const item = kind === 'puesto'
+      ? state.puestos.find(value => Number(value.id) === id)
+      : state.organizacion.find(value => Number(value.personaId) === id);
+    const actions = kind === 'puesto' ? [
+      { icon: 'fa-edit', text: 'Editar puesto', color: 'var(--primary)', onClick: () => { cerrarDetalleArea(); abrirPuesto(area.id, item.id); } },
+      { icon: 'fa-user-tag', text: 'Asignar empleado', color: 'var(--primary)', onClick: () => { cerrarDetalleArea(); abrirOrganizacion(area.id, null, item.id); } },
+      item.activo ? { danger: true, icon: 'fa-trash', text: 'Desactivar puesto', onClick: () => { cerrarDetalleArea(); eliminarPuesto(item.id); } } : { icon: 'fa-undo', text: 'Reactivar puesto', color: 'var(--success)', onClick: () => { cerrarDetalleArea(); reactivarPuesto(item.id); } }
+    ] : [
+      { icon: 'fa-edit', text: 'Editar asignación', color: 'var(--primary)', onClick: () => { cerrarDetalleArea(); abrirOrganizacion(area.id, item.personaId); } },
+      { danger: true, icon: 'fa-user-minus', text: 'Quitar asignación', onClick: () => { cerrarDetalleArea(); eliminarOrganizacion(item.personaId); } }
+    ];
+    Utils.abrirMenuKebab(button, actions);
   }));
 }
 
@@ -314,9 +341,10 @@ async function eliminarPuesto(id) {
 }
 async function reactivarPuesto(id) { try { await API.put(`/rh/puestos/${id}/reactivar`, {}); Utils.showToast('Puesto reactivado', 'success'); await cargarCatalogos(); cargarTab('organizacion'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
-function abrirOrganizacion(areaId = null, personaId = null) {
+function abrirOrganizacion(areaId = null, personaId = null, puestoId = null) {
   const item = personaId == null ? null : state.organizacion.find(value => Number(value.personaId) === Number(personaId));
   const selectedAreaId = areaId || item?.areaId || null;
+  const selectedPuestoId = puestoId || item?.puestoId || null;
   state.editOrgPersonaId = item?.personaId || null;
   fillSelect('rhOrgPersona', state.personas, 'idPersona', value => `${value.nombre || ''} ${value.apellido || ''} · ${value.usuario}`);
   fillSelect('rhOrgArea', state.areas.filter(value => value.activo || Number(value.id) === Number(selectedAreaId)), 'id', value => `${value.nombre}${value.activo ? '' : ' (inactiva)'}`, '<option value="">Sin área</option>');
@@ -325,7 +353,7 @@ function abrirOrganizacion(areaId = null, personaId = null) {
     const areaSeleccionada = Number(document.getElementById('rhOrgArea').value) || null;
     const puestos = state.puestos.filter(value => value.activo && (!areaSeleccionada || Number(value.areaId) === areaSeleccionada));
     fillSelect('rhOrgPuesto', puestos, 'id', value => value.nombre, '<option value="">Sin puesto</option>');
-    if (item?.puestoId && puestos.some(value => Number(value.id) === Number(item.puestoId))) document.getElementById('rhOrgPuesto').value = item.puestoId;
+    if (selectedPuestoId && puestos.some(value => Number(value.id) === Number(selectedPuestoId))) document.getElementById('rhOrgPuesto').value = selectedPuestoId;
   };
   document.getElementById('rhOrgArea').onchange = cargarPuestosArea;
   cargarPuestosArea();
