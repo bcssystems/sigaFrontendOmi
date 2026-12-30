@@ -1,8 +1,25 @@
 let state = {
   tab: 'solicitudes', areas: [], puestos: [], personas: [], roles: [], organizacion: [],
   flujos: [], solicitudes: [], horas: [], compendio: [], editAreaId: null,
-  editPuestoId: null, editOrgPersonaId: null, editFlujoId: null, editCompendioId: null, reemplazarCompendio: false
+  editPuestoId: null, editOrgPersonaId: null, editFlujoId: null, editCompendioId: null, reemplazarCompendio: false,
+  saldoHoras: { minutosAcumulados: 0, minutosSolicitados: 0, minutosDisponibles: 0, montoEstimado: 0 },
+  solicitudEstadoFiltro: 'TODAS', solicitudTipoFiltro: 'TODOS'
 };
+
+const TIPOS_SOLICITUD = [
+  { value: 'VACACIONES', label: 'Vacaciones' },
+  { value: 'PERMISO_AUSENCIA', label: 'Permiso de ausencia' },
+  { value: 'PERMISO_HORAS', label: 'Permiso por horas' },
+  { value: 'MATERNIDAD', label: 'Maternidad' },
+  { value: 'PATERNIDAD', label: 'Paternidad' },
+  { value: 'INCAPACIDAD', label: 'Incapacidad' },
+  { value: 'OTRO', label: 'Otro' },
+  { value: 'REMUNERACION_HORAS_EXTRA', label: 'Remuneración de horas extra' },
+  { value: 'COMPENSACION_HORAS_EXTRA', label: 'Tiempo compensatorio de horas extra' }
+];
+const TIPOS_FLUJO = [{ value: 'GENERAL', label: 'General' }, ...TIPOS_SOLICITUD];
+const solicitudTipoLabel = value => TIPOS_FLUJO.find(item => item.value === value)?.label || value;
+const solicitudEstadoLabel = value => ({ PENDIENTE_APROBACION: 'Pendiente', APROBADA: 'Aprobada', RECHAZADA: 'Rechazada', DEVUELTA: 'Devuelta', CANCELADA: 'Cancelada', BORRADOR: 'Borrador' }[value] || value);
 
 const can = permiso => Utils.hasPermiso(permiso);
 const sessionUser = () => API.getSession()?.usuario || localStorage.getItem('username') || '';
@@ -34,6 +51,7 @@ function bindEvents() {
   document.getElementById('btnRhSavePuesto')?.addEventListener('click', guardarPuesto);
   document.getElementById('btnRhSaveOrg')?.addEventListener('click', guardarOrganizacion);
   document.getElementById('btnRhSaveHora')?.addEventListener('click', guardarHora);
+  document.getElementById('rhSolicitudTipo')?.addEventListener('change', actualizarSolicitudTipo);
   document.getElementById('rhHoraCompensacion')?.addEventListener('change', actualizarCompensacionHora);
   document.getElementById('btnRhAddStep')?.addEventListener('click', () => agregarPasoFlujo());
   document.getElementById('btnRhSaveFlujo')?.addEventListener('click', guardarFlujo);
@@ -65,7 +83,7 @@ async function cargarTab(tab) {
   try {
     if (tab === 'solicitudes') { state.solicitudes = await API.get('/rh/solicitudes?todas=true'); renderSolicitudes(); }
     else if (tab === 'organizacion') { state.organizacion = await API.get('/rh/organizacion'); renderOrganizacion(); }
-    else if (tab === 'horas') { state.horas = await API.get('/rh/horas-extras?todas=true'); renderHoras(); }
+    else if (tab === 'horas') { const [horas, saldo] = await Promise.all([API.get('/rh/horas-extras?todas=true'), API.get('/rh/horas-extras/saldo')]); state.horas = horas || []; state.saldoHoras = saldo || state.saldoHoras; renderHoras(); }
     else if (tab === 'flujos') { state.flujos = await API.get('/rh/flujos'); renderFlujos(); }
     else { state.compendio = await API.get(`/rh/compendio?todas=${can('RH_COMPENDIO_ADMIN')}`); renderCompendio(); }
   } catch (error) { content.innerHTML = '<div class="rh-empty text-danger">' + esc(error.message) + '</div>'; }
@@ -73,7 +91,8 @@ async function cargarTab(tab) {
 
 function renderSolicitudes() {
   const current = sessionUser();
-  const rows = state.solicitudes.map(item => {
+  const filtered = state.solicitudes.filter(item => (state.solicitudEstadoFiltro === 'TODAS' || item.estado === state.solicitudEstadoFiltro) && (state.solicitudTipoFiltro === 'TODOS' || item.tipo === state.solicitudTipoFiltro));
+  const rows = filtered.map(item => {
     const own = String(item.solicitanteId) === String(API.getSession()?.idPersona) || item.solicitante === API.getSession()?.nombre;
     const pendingForMe = (item.aprobaciones || []).some(step => step.aprobadorUsuario === current && step.estado === 'PENDIENTE');
     const actions = [
@@ -86,34 +105,44 @@ function renderSolicitudes() {
     if (own && item.estado === 'PENDIENTE_APROBACION' && can('RH_SOLICITUDES_CREAR')) {
       actions.push({ danger: true, icon: 'fa-ban', text: 'Cancelar', onClick: () => cancelarSolicitud(item.id) });
     }
-    return `<tr><td>#${item.id}</td><td><strong>${esc(item.titulo)}</strong><small class="d-block text-muted">${esc(item.tipo)}</small></td><td>${esc(item.solicitante)}</td><td>${item.fechaInicio ? Utils.formatDate(item.fechaInicio) : '-'}</td><td>${esc(item.flujo || '-')}</td><td><span class="rh-status ${esc(item.estado)}">${esc(item.estado.replaceAll('_', ' '))}</span></td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="solicitud" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`;
+    return `<tr><td>#${item.id}</td><td><strong>${esc(item.titulo)}</strong><small class="d-block text-muted">${esc(solicitudTipoLabel(item.tipo))}</small></td><td>${esc(item.solicitante)}</td><td>${item.fechaInicio ? Utils.formatDate(item.fechaInicio) : '-'}</td><td>${esc(item.flujo || '-')}</td><td><span class="rh-status ${esc(item.estado)}">${esc(solicitudEstadoLabel(item.estado))}</span></td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="solicitud" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`;
   }).join('');
-  document.getElementById('rhContent').innerHTML = `<div class="rh-summary-grid"><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-inbox"></i></div><div><small>Total solicitudes</small><strong>${state.solicitudes.length}</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-hourglass-half"></i></div><div><small>Pendientes</small><strong>${state.solicitudes.filter(x => x.estado === 'PENDIENTE_APROBACION').length}</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-check-circle"></i></div><div><small>Aprobadas</small><strong>${state.solicitudes.filter(x => x.estado === 'APROBADA').length}</strong></div></div></div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>ID</th><th>Solicitud</th><th>Solicitante</th><th>Fecha</th><th>Flujo</th><th>Estado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="rh-empty">No hay solicitudes registradas</div></td></tr>'}</tbody></table></div></div>`;
+  const estadoOptions = ['TODAS', 'PENDIENTE_APROBACION', 'APROBADA', 'RECHAZADA', 'DEVUELTA', 'CANCELADA', 'BORRADOR'].map(value => `<option value="${value}" ${state.solicitudEstadoFiltro === value ? 'selected' : ''}>${value === 'TODAS' ? 'Todos los estados' : esc(solicitudEstadoLabel(value))}</option>`).join('');
+  const tipoOptions = [{ value: 'TODOS', label: 'Todos los tipos' }, ...TIPOS_SOLICITUD].map(item => `<option value="${item.value}" ${state.solicitudTipoFiltro === item.value ? 'selected' : ''}>${esc(item.label)}</option>`).join('');
+  document.getElementById('rhContent').innerHTML = `<div class="rh-summary-grid"><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-inbox"></i></div><div><small>Total solicitudes</small><strong>${state.solicitudes.length}</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-hourglass-half"></i></div><div><small>Pendientes</small><strong>${state.solicitudes.filter(x => x.estado === 'PENDIENTE_APROBACION').length}</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-check-circle"></i></div><div><small>Aprobadas</small><strong>${state.solicitudes.filter(x => x.estado === 'APROBADA').length}</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-times-circle"></i></div><div><small>Rechazadas</small><strong>${state.solicitudes.filter(x => x.estado === 'RECHAZADA').length}</strong></div></div></div><div class="d-flex gap-2 mb-3"><select class="form-select form-select-sm" id="rhSolicitudEstadoFiltro" style="max-width:220px">${estadoOptions}</select><select class="form-select form-select-sm" id="rhSolicitudTipoFiltro" style="max-width:280px">${tipoOptions}</select></div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>ID</th><th>Solicitud</th><th>Solicitante</th><th>Fecha</th><th>Flujo</th><th>Estado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="rh-empty">No hay solicitudes para los filtros seleccionados</div></td></tr>'}</tbody></table></div></div>`;
+  document.getElementById('rhSolicitudEstadoFiltro').addEventListener('change', event => { state.solicitudEstadoFiltro = event.target.value; renderSolicitudes(); });
+  document.getElementById('rhSolicitudTipoFiltro').addEventListener('change', event => { state.solicitudTipoFiltro = event.target.value; renderSolicitudes(); });
   bindKebabs();
 }
 
 function renderOrganizacion() {
   const admin = can('RH_ORGANIZACION_ADMIN');
-  const areaRows = state.areas.map(area => `<tr><td><strong>${esc(area.nombre)}</strong><small class="d-block text-muted">${esc(area.codigo || '')}</small></td><td>${esc(area.areaPadreNombre || '-')}</td><td>${esc(area.responsableNombre || '-')}</td><td><span class="rh-status ${area.activo ? 'APROBADA' : 'CANCELADA'}">${area.activo ? 'Activo' : 'Inactivo'}</span></td><td>${admin ? `<button class="btn-kebab-toggle rh-kebab" data-rh-kind="area" data-rh-id="${area.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button>` : ''}</td></tr>`).join('');
-  const puestoRows = state.puestos.map(puesto => `<tr><td><strong>${esc(puesto.nombre)}</strong></td><td>${esc(puesto.descripcion || '-')}</td><td><span class="rh-status ${puesto.activo ? 'APROBADA' : 'CANCELADA'}">${puesto.activo ? 'Activo' : 'Inactivo'}</span></td><td>${admin ? `<button class="btn-kebab-toggle rh-kebab" data-rh-kind="puesto" data-rh-id="${puesto.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button>` : ''}</td></tr>`).join('');
-  const orgRows = state.organizacion.map(item => `<tr><td><strong>${esc(item.personaNombre)}</strong><small class="d-block text-muted">${esc(item.usuario)}</small></td><td>${esc(item.areaNombre || '-')}</td><td>${esc(item.puestoNombre || '-')}</td><td>${item.fechaIngreso ? Utils.formatDate(item.fechaIngreso) : '-'}</td><td>${admin ? `<button class="btn-kebab-toggle rh-kebab" data-rh-kind="organizacion" data-rh-id="${item.personaId}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button>` : ''}</td></tr>`).join('');
-  document.getElementById('rhContent').innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3"><div><h6 class="mb-1">Organización</h6><span class="rh-muted">${state.organizacion.length} empleados organizados</span></div>${admin ? '<div class="d-flex gap-2"><button class="btn btn-outline-primary btn-sm" id="btnRhArea"><i class="fas fa-layer-group me-1"></i>Nueva área</button><button class="btn btn-outline-primary btn-sm" id="btnRhPuesto"><i class="fas fa-id-badge me-1"></i>Nuevo puesto</button><button class="btn btn-primary btn-sm" id="btnRhOrg"><i class="fas fa-user-tag me-1"></i>Asignar empleado</button></div>' : ''}</div><div class="panel-card overflow-hidden mb-3"><div class="px-3 py-3 border-bottom"><strong>Áreas organizacionales</strong></div><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Área</th><th>Área padre</th><th>Responsable</th><th>Estado</th><th></th></tr></thead><tbody>${areaRows || '<tr><td colspan="5"><div class="rh-empty">No hay áreas registradas</div></td></tr>'}</tbody></table></div></div><div class="panel-card overflow-hidden mb-3"><div class="px-3 py-3 border-bottom"><strong>Puestos</strong></div><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Puesto</th><th>Descripción</th><th>Estado</th><th></th></tr></thead><tbody>${puestoRows || '<tr><td colspan="4"><div class="rh-empty">No hay puestos registrados</div></td></tr>'}</tbody></table></div></div><div class="panel-card overflow-hidden"><div class="px-3 py-3 border-bottom"><strong>Asignaciones de empleados</strong></div><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Empleado</th><th>Área</th><th>Puesto</th><th>Ingreso</th><th></th></tr></thead><tbody>${orgRows || '<tr><td colspan="5"><div class="rh-empty">No hay asignaciones registradas</div></td></tr>'}</tbody></table></div></div>`;
+  const areaRows = state.areas.map(area => {
+    const puestos = state.puestos.filter(item => Number(item.areaId) === Number(area.id));
+    const empleados = state.organizacion.filter(item => Number(item.areaId) === Number(area.id));
+    return `<tr><td><strong>${esc(area.nombre)}</strong><small class="d-block text-muted">${esc(area.codigo || '')}</small></td><td>${esc(area.areaPadreNombre || '-')}</td><td>${esc(area.responsableNombre || '-')}</td><td><strong>${puestos.length}</strong></td><td><strong>${empleados.length}</strong></td><td><span class="rh-status ${area.activo ? 'APROBADA' : 'CANCELADA'}">${area.activo ? 'Activo' : 'Inactivo'}</span></td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="area" data-rh-id="${area.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`;
+  }).join('');
+  document.getElementById('rhContent').innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3"><div><h6 class="mb-1">Organización</h6><span class="rh-muted">${state.organizacion.length} empleados organizados</span></div>${admin ? '<button class="btn btn-outline-primary btn-sm" id="btnRhArea"><i class="fas fa-layer-group me-1"></i>Nueva área</button>' : ''}</div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Área</th><th>Área padre</th><th>Responsable</th><th>Puestos</th><th>Empleados</th><th>Estado</th><th></th></tr></thead><tbody>${areaRows || '<tr><td colspan="7"><div class="rh-empty">No hay áreas registradas</div></td></tr>'}</tbody></table></div></div>`;
   document.getElementById('btnRhArea')?.addEventListener('click', () => abrirArea());
-  document.getElementById('btnRhPuesto')?.addEventListener('click', () => abrirPuesto());
-  document.getElementById('btnRhOrg')?.addEventListener('click', () => abrirOrganizacion());
   bindKebabs();
 }
 
 function renderHoras() {
-  const admin = can('RH_HORAS_EXTRAS_ADMIN') || can('RH_HORAS_EXTRAS_APROBAR');
-  const rows = state.horas.map(item => `<tr><td>${Utils.formatDate(item.fecha)}</td><td>${esc(item.persona)}</td><td><strong>${Math.floor(item.minutos / 60)}h ${item.minutos % 60}m</strong></td><td>${esc(item.compensacion === 'DINERO' ? 'Pago monetario' : 'Tiempo compensatorio')}</td><td>${item.monto != null ? Utils.formatMonto(item.monto) : '-'}</td><td><span class="rh-status ${esc(item.estado)}">${esc(item.estado)}</span></td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="hora" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`).join('');
-  document.getElementById('rhContent').innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3"><div><h6 class="mb-1">Horas extras</h6><span class="rh-muted">Registro y compensación por empleado</span></div>${can('RH_HORAS_EXTRAS_CREAR') ? '<button class="btn btn-primary btn-sm" id="btnRhHora"><i class="fas fa-plus me-1"></i>Registrar hora extra</button>' : ''}</div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Fecha</th><th>Empleado</th><th>Tiempo</th><th>Compensación</th><th>Monto</th><th>Estado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="rh-empty">No hay horas extras registradas</div></td></tr>'}</tbody></table></div></div>`;
-  document.getElementById('btnRhHora')?.addEventListener('click', abrirHora);
+  const saldo = state.saldoHoras || {};
+  const rows = state.horas.map(item => {
+    const estado = item.estado === 'ACUMULADA' ? 'Acumulada' : solicitudEstadoLabel(item.estado);
+    const compensacion = item.compensacion === 'DINERO' ? 'Pago monetario' : item.compensacion === 'TIEMPO' ? 'Tiempo compensatorio' : 'Disponible';
+    return `<tr><td>${Utils.formatDate(item.fecha)}</td><td>${esc(item.persona)}</td><td><strong>${Math.floor(item.minutos / 60)}h ${item.minutos % 60}m</strong>${item.minutosUtilizados ? `<small class="d-block text-muted">Utilizadas: ${Math.floor(item.minutosUtilizados / 60)}h ${item.minutosUtilizados % 60}m</small>` : ''}</td><td>${esc(compensacion)}</td><td>${item.monto != null ? Utils.formatMonto(item.monto) : '-'}</td><td><span class="rh-status ${esc(item.estado)}">${esc(estado)}</span></td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="hora" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`;
+  }).join('');
+  const puedeSolicitar = can('RH_SOLICITUDES_CREAR') && Number(saldo.minutosDisponibles || 0) > 0;
+  document.getElementById('rhContent').innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3"><div><h6 class="mb-1">Horas extras</h6><span class="rh-muted">Se generan automáticamente al registrar la salida después del horario</span></div>${puedeSolicitar ? '<div class="d-flex gap-2"><button class="btn btn-outline-primary btn-sm" id="btnRhSolicitarTiempo"><i class="fas fa-clock me-1"></i>Solicitar tiempo</button><button class="btn btn-primary btn-sm" id="btnRhSolicitarPago"><i class="fas fa-money-bill-wave me-1"></i>Solicitar remuneración</button></div>' : ''}</div><div class="rh-summary-grid"><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-stopwatch"></i></div><div><small>Acumuladas</small><strong>${Math.floor((saldo.minutosAcumulados || 0) / 60)}h ${(saldo.minutosAcumulados || 0) % 60}m</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-hourglass-half"></i></div><div><small>En solicitudes</small><strong>${Math.floor((saldo.minutosSolicitados || 0) / 60)}h ${(saldo.minutosSolicitados || 0) % 60}m</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-wallet"></i></div><div><small>Disponibles</small><strong>${Math.floor((saldo.minutosDisponibles || 0) / 60)}h ${(saldo.minutosDisponibles || 0) % 60}m</strong></div></div><div class="rh-summary-card"><div class="rh-summary-icon"><i class="fas fa-coins"></i></div><div><small>Valor estimado</small><strong>${Utils.formatMonto(saldo.montoEstimado || 0)}</strong></div></div></div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Fecha</th><th>Empleado</th><th>Tiempo</th><th>Compensación</th><th>Monto</th><th>Estado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="rh-empty">No hay horas extras registradas</div></td></tr>'}</tbody></table></div></div>`;
+  document.getElementById('btnRhSolicitarTiempo')?.addEventListener('click', () => abrirSolicitud('COMPENSACION_HORAS_EXTRA'));
+  document.getElementById('btnRhSolicitarPago')?.addEventListener('click', () => abrirSolicitud('REMUNERACION_HORAS_EXTRA'));
   bindKebabs();
 }
 
 function renderFlujos() {
-  const rows = state.flujos.map(item => `<tr><td><span class="badge bg-light text-dark">${esc(item.codigo)}</span></td><td><strong>${esc(item.nombre)}</strong><small class="d-block text-muted">${esc(item.tipoSolicitud)}</small></td><td>${(item.pasos || []).map(step => `<span class="badge bg-primary-subtle text-primary me-1">${step.orden}. ${esc(step.nombre)}</span>`).join('')}</td><td><span class="rh-status ${item.activo ? 'APROBADA' : 'CANCELADA'}">${item.activo ? 'Activo' : 'Inactivo'}</span></td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="flujo" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`).join('');
+  const rows = state.flujos.map(item => `<tr><td><span class="badge bg-light text-dark">${esc(item.codigo)}</span></td><td><strong>${esc(item.nombre)}</strong><small class="d-block text-muted">${esc(solicitudTipoLabel(item.tipoSolicitud))}</small></td><td>${(item.pasos || []).map(step => `<span class="badge bg-primary-subtle text-primary me-1">${step.orden}. ${esc(step.nombre)}</span>`).join('')}</td><td><span class="rh-status ${item.activo ? 'APROBADA' : 'CANCELADA'}">${item.activo ? 'Activo' : 'Inactivo'}</span></td><td><button class="btn-kebab-toggle rh-kebab" data-rh-kind="flujo" data-rh-id="${item.id}" title="Acciones"><i class="fas fa-ellipsis-v"></i></button></td></tr>`).join('');
   document.getElementById('rhContent').innerHTML = `<div class="d-flex justify-content-between align-items-center mb-3"><div><h6 class="mb-1">Flujos de aprobación</h6><span class="rh-muted">Configura aprobadores y aprobaciones múltiples</span></div>${can('RH_FLUJOS_ADMIN') ? '<button class="btn btn-primary btn-sm" id="btnRhFlow"><i class="fas fa-plus me-1"></i>Nuevo flujo</button>' : ''}</div><div class="panel-card overflow-hidden"><div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Código</th><th>Flujo</th><th>Pasos</th><th>Estado</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5"><div class="rh-empty">No hay flujos configurados</div></td></tr>'}</tbody></table></div></div>`;
   document.getElementById('btnRhFlow')?.addEventListener('click', () => abrirFlujo());
   bindKebabs();
@@ -129,7 +158,9 @@ function renderCompendio() {
 function bindKebabs() {
   document.querySelectorAll('.rh-kebab').forEach(button => button.onclick = () => {
     const id = Number(button.dataset.rhId);
-    const item = state[({ solicitud: 'solicitudes', area: 'areas', puesto: 'puestos', organizacion: 'organizacion', hora: 'horas', flujo: 'flujos', documento: 'compendio' })[button.dataset.rhKind]]?.find(value => Number(value.id ?? value.personaId) === id);
+    const kind = button.dataset.rhKind;
+    const collection = state[({ solicitud: 'solicitudes', area: 'areas', puesto: 'puestos', organizacion: 'organizacion', hora: 'horas', flujo: 'flujos', documento: 'compendio' })[kind]];
+    const item = collection?.find(value => Number(kind === 'organizacion' ? value.personaId : value.id) === id);
     const actions = actionsFor(button.dataset.rhKind, item);
     Utils.abrirMenuKebab(button, actions);
   });
@@ -149,17 +180,26 @@ function actionsFor(kind, item) {
     if (own && item.estado === 'PENDIENTE_APROBACION' && can('RH_SOLICITUDES_CREAR')) actions.push({ danger: true, icon: 'fa-ban', text: 'Cancelar', onClick: () => cancelarSolicitud(item.id) });
     return actions;
   }
-  if (kind === 'area') return can('RH_ORGANIZACION_ADMIN') ? [{ icon: 'fa-edit', text: 'Editar', color: 'var(--primary)', onClick: () => abrirArea(item.id) }, item.activo ? { danger: true, icon: 'fa-trash', text: 'Desactivar', onClick: () => eliminarArea(item.id) } : { icon: 'fa-undo', text: 'Reactivar', color: 'var(--success)', onClick: () => reactivarArea(item.id) }] : [];
-  if (kind === 'puesto') return can('RH_ORGANIZACION_ADMIN') ? [{ icon: 'fa-edit', text: 'Editar', color: 'var(--primary)', onClick: () => abrirPuesto(item.id) }, item.activo ? { danger: true, icon: 'fa-trash', text: 'Desactivar', onClick: () => eliminarPuesto(item.id) } : { icon: 'fa-undo', text: 'Reactivar', color: 'var(--success)', onClick: () => reactivarPuesto(item.id) }] : [];
-  if (kind === 'organizacion') return can('RH_ORGANIZACION_ADMIN') ? [{ icon: 'fa-edit', text: 'Editar asignación', color: 'var(--primary)', onClick: () => abrirOrganizacion(item.personaId) }, { danger: true, icon: 'fa-trash', text: 'Quitar asignación', onClick: () => eliminarOrganizacion(item.personaId) }] : [];
+  if (kind === 'area') {
+    const actions = [{ icon: 'fa-list', text: 'Ver puestos', color: 'var(--info)', onClick: () => verPuestosArea(item) }];
+    if (can('RH_ORGANIZACION_ADMIN')) {
+      actions.push({ icon: 'fa-id-badge', text: 'Nuevo puesto', color: 'var(--primary)', onClick: () => abrirPuesto(item.id) });
+      actions.push({ icon: 'fa-user-tag', text: 'Asignar empleado', color: 'var(--primary)', onClick: () => abrirOrganizacion(item.id) });
+      actions.push({ icon: 'fa-edit', text: 'Editar', color: 'var(--primary)', onClick: () => abrirArea(item.id) });
+      actions.push(item.activo ? { danger: true, icon: 'fa-trash', text: 'Desactivar', onClick: () => eliminarArea(item.id) } : { icon: 'fa-undo', text: 'Reactivar', color: 'var(--success)', onClick: () => reactivarArea(item.id) });
+    }
+    return actions;
+  }
+  if (kind === 'puesto') return can('RH_ORGANIZACION_ADMIN') ? [{ icon: 'fa-edit', text: 'Editar', color: 'var(--primary)', onClick: () => abrirPuesto(item.areaId, item.id) }, item.activo ? { danger: true, icon: 'fa-trash', text: 'Desactivar', onClick: () => eliminarPuesto(item.id) } : { icon: 'fa-undo', text: 'Reactivar', color: 'var(--success)', onClick: () => reactivarPuesto(item.id) }] : [];
+  if (kind === 'organizacion') return can('RH_ORGANIZACION_ADMIN') ? [{ icon: 'fa-edit', text: 'Editar asignación', color: 'var(--primary)', onClick: () => abrirOrganizacion(item.areaId, item.personaId) }, { danger: true, icon: 'fa-trash', text: 'Quitar asignación', onClick: () => eliminarOrganizacion(item.personaId) }] : [];
   if (kind === 'flujo') return can('RH_FLUJOS_ADMIN') ? [{ icon: 'fa-eye', text: 'Ver pasos', color: 'var(--info)', onClick: () => verFlujo(item) }, { icon: 'fa-edit', text: 'Editar', color: 'var(--primary)', onClick: () => abrirFlujo(item.id) }, item.activo ? { danger: true, icon: 'fa-trash', text: 'Desactivar', onClick: () => eliminarFlujo(item.id) } : { icon: 'fa-undo', text: 'Reactivar', color: 'var(--success)', onClick: () => reactivarFlujo(item.id) }] : [{ icon: 'fa-eye', text: 'Ver pasos', color: 'var(--info)', onClick: () => verFlujo(item) }];
   if (kind === 'hora') {
     const actions = [{ icon: 'fa-eye', text: 'Ver detalle', color: 'var(--info)', onClick: () => verHora(item) }];
-    if (item.estado === 'PENDIENTE' && (can('RH_HORAS_EXTRAS_ADMIN') || item.persona === API.getSession()?.nombre)) {
+    if (item.estado === 'PENDIENTE' && !item.automatica && can('RH_HORAS_EXTRAS_ADMIN')) {
       actions.push({ icon: 'fa-edit', text: 'Editar', color: 'var(--primary)', onClick: () => abrirHora(item.id) });
       actions.push({ danger: true, icon: 'fa-trash', text: 'Eliminar', onClick: () => eliminarHora(item.id) });
     }
-    if (item.estado === 'PENDIENTE' && can('RH_HORAS_EXTRAS_APROBAR')) {
+    if (item.estado === 'PENDIENTE' && !item.automatica && can('RH_HORAS_EXTRAS_APROBAR')) {
       actions.push({ icon: 'fa-check', text: 'Aprobar', color: 'var(--success)', onClick: () => responderHora(item.id, true) });
       actions.push({ danger: true, icon: 'fa-times', text: 'Rechazar', onClick: () => responderHora(item.id, false) });
     }
@@ -173,24 +213,42 @@ function actionsFor(kind, item) {
   return [];
 }
 
-function abrirSolicitud() {
-  const flows = state.flujos.filter(item => item.activo);
-  if (!flows.length) return Utils.showToast('Configura al menos un flujo antes de crear solicitudes', 'warning');
-  fillSelect('rhSolicitudFlujo', flows, 'id', item => item.nombre);
-  document.getElementById('rhSolicitudForm').reset(); modal('rhSolicitudModal').show();
+function abrirSolicitud(tipo = null) {
+  fillSelect('rhSolicitudTipo', TIPOS_SOLICITUD, 'value', item => item.label, '<option value="">Selecciona un tipo</option>');
+  document.getElementById('rhSolicitudForm').reset();
+  document.getElementById('rhSolicitudTipo').value = tipo || '';
+  if (tipo === 'REMUNERACION_HORAS_EXTRA') document.getElementById('rhSolicitudTitulo').value = 'Solicitud de remuneración de horas extra';
+  if (tipo === 'COMPENSACION_HORAS_EXTRA') document.getElementById('rhSolicitudTitulo').value = 'Solicitud de tiempo compensatorio';
+  actualizarSolicitudTipo();
+  modal('rhSolicitudModal').show();
+}
+
+function actualizarSolicitudTipo() {
+  const tipo = document.getElementById('rhSolicitudTipo')?.value;
+  const horasExtra = tipo === 'REMUNERACION_HORAS_EXTRA' || tipo === 'COMPENSACION_HORAS_EXTRA';
+  const minutos = document.getElementById('rhSolicitudMinutos');
+  const ayuda = document.getElementById('rhSolicitudMinutosHelp');
+  minutos?.toggleAttribute('required', horasExtra);
+  if (horasExtra) {
+    minutos.max = state.saldoHoras?.minutosDisponibles || 0;
+    if (ayuda) ayuda.textContent = `Disponible: ${state.saldoHoras?.minutosDisponibles || 0} minutos`;
+  } else {
+    minutos?.removeAttribute('max');
+    if (ayuda) ayuda.textContent = 'Solo aplica para solicitudes de horas extra.';
+  }
 }
 
 async function guardarSolicitud() {
   const form = document.getElementById('rhSolicitudForm'); if (!form.reportValidity()) return;
   try {
-    await API.post('/rh/solicitudes', { tipo: document.getElementById('rhSolicitudTipo').value, titulo: document.getElementById('rhSolicitudTitulo').value.trim(), descripcion: document.getElementById('rhSolicitudDescripcion').value.trim(), fechaInicio: document.getElementById('rhSolicitudInicio').value || null, fechaFin: document.getElementById('rhSolicitudFin').value || null, minutos: Number(document.getElementById('rhSolicitudMinutos').value) || null, datosJson: null, flujoId: Number(document.getElementById('rhSolicitudFlujo').value) });
+    await API.post('/rh/solicitudes', { tipo: document.getElementById('rhSolicitudTipo').value, titulo: document.getElementById('rhSolicitudTitulo').value.trim(), descripcion: document.getElementById('rhSolicitudDescripcion').value.trim(), fechaInicio: document.getElementById('rhSolicitudInicio').value || null, fechaFin: document.getElementById('rhSolicitudFin').value || null, minutos: Number(document.getElementById('rhSolicitudMinutos').value) || null, datosJson: null });
     hideModal('rhSolicitudModal'); Utils.showToast('Solicitud enviada', 'success'); cargarTab('solicitudes');
   } catch (error) { Utils.showToast(error.message, 'error'); }
 }
 
 function verSolicitud(item) {
   const steps = (item.aprobaciones || []).map(step => `<li class="mb-1"><strong>${esc(step.paso)}</strong>: ${esc(step.aprobador)} <span class="rh-status ${esc(step.estado)}">${esc(step.estado)}</span>${step.comentario ? `<small class="d-block text-muted">${esc(step.comentario)}</small>` : ''}</li>`).join('');
-  Utils.showDialog('Solicitud #' + item.id, `<div class="small"><p class="mb-1"><strong>${esc(item.titulo)}</strong></p><p class="mb-1">Tipo: ${esc(item.tipo)}</p><p class="mb-2">${esc(item.descripcion || 'Sin descripción')}</p><hr><strong>Flujo de aprobación</strong><ul class="mt-2 ps-3">${steps || '<li>Sin aprobaciones</li>'}</ul></div>`);
+  Utils.showDialog('Solicitud #' + item.id, `<div class="small"><p class="mb-1"><strong>${esc(item.titulo)}</strong></p><p class="mb-1">Tipo: ${esc(solicitudTipoLabel(item.tipo))}</p>${item.minutos ? `<p class="mb-1">Minutos: ${item.minutos}</p>` : ''}${item.montoEstimado != null ? `<p class="mb-1">Monto estimado: ${Utils.formatMonto(item.montoEstimado)}</p>` : ''}<p class="mb-2">${esc(item.descripcion || 'Sin descripción')}</p><hr><strong>Flujo de aprobación</strong><ul class="mt-2 ps-3">${steps || '<li>Sin aprobaciones</li>'}</ul></div>`);
 }
 
 async function responderSolicitud(id, aprobar) {
@@ -224,14 +282,29 @@ async function eliminarArea(id) {
 }
 async function reactivarArea(id) { try { await API.put(`/rh/areas/${id}/reactivar`, {}); Utils.showToast('Área reactivada', 'success'); await cargarCatalogos(); cargarTab('organizacion'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
-function abrirPuesto(id = null) {
-  const item = id == null ? null : state.puestos.find(value => value.id === Number(id)); state.editPuestoId = item?.id || null;
-  document.getElementById('rhPuestoForm').reset(); document.getElementById('rhPuestoModalTitle').textContent = item ? 'Editar puesto' : 'Nuevo puesto'; document.getElementById('rhPuestoNombre').value = item?.nombre || ''; document.getElementById('rhPuestoDescripcion').value = item?.descripcion || ''; modal('rhPuestoModal').show();
+function verPuestosArea(area) {
+  const puestos = state.puestos.filter(item => Number(item.areaId) === Number(area.id));
+  const rows = puestos.map(item => `<tr><td><strong>${esc(item.nombre)}</strong><small class="d-block text-muted">${esc(item.descripcion || '')}</small></td><td><span class="rh-status ${item.activo ? 'APROBADA' : 'CANCELADA'}">${item.activo ? 'Activo' : 'Inactivo'}</span></td>${can('RH_ORGANIZACION_ADMIN') ? `<td class="text-end"><button class="btn btn-sm btn-outline-primary" data-rh-area-puesto-edit="${item.id}"><i class="fas fa-edit me-1"></i>Editar</button></td>` : ''}</tr>`).join('');
+  Utils.showDialog('Puestos de ' + esc(area.nombre), `<div class="table-responsive"><table class="table table-custom rh-table mb-0"><thead><tr><th>Puesto</th><th>Estado</th>${can('RH_ORGANIZACION_ADMIN') ? '<th></th>' : ''}</tr></thead><tbody>${rows || `<tr><td colspan="${can('RH_ORGANIZACION_ADMIN') ? 3 : 2}"><div class="rh-empty">No hay puestos en esta área</div></td></tr>`}</tbody></table></div>`);
+  document.querySelectorAll('[data-rh-area-puesto-edit]').forEach(button => button.addEventListener('click', () => {
+    document.getElementById('dynamicDialog')?.remove();
+    abrirPuesto(area.id, Number(button.dataset.rhAreaPuestoEdit));
+  }));
+}
+
+function abrirPuesto(areaId = null, id = null) {
+  const item = id == null ? null : state.puestos.find(value => value.id === Number(id));
+  const selectedAreaId = areaId || item?.areaId || null;
+  state.editPuestoId = item?.id || null;
+  document.getElementById('rhPuestoForm').reset(); document.getElementById('rhPuestoModalTitle').textContent = item ? 'Editar puesto' : 'Nuevo puesto'; document.getElementById('rhPuestoNombre').value = item?.nombre || ''; document.getElementById('rhPuestoDescripcion').value = item?.descripcion || '';
+  fillSelect('rhPuestoArea', state.areas.filter(value => value.activo || Number(value.id) === Number(selectedAreaId)), 'id', value => `${value.nombre}${value.activo ? '' : ' (inactiva)'}`, '<option value="">Selecciona un área</option>');
+  document.getElementById('rhPuestoArea').value = selectedAreaId || '';
+  modal('rhPuestoModal').show();
 }
 
 async function guardarPuesto() {
   const form = document.getElementById('rhPuestoForm'); if (!form.reportValidity()) return;
-  const body = { nombre: document.getElementById('rhPuestoNombre').value.trim(), descripcion: document.getElementById('rhPuestoDescripcion').value.trim(), activo: true };
+  const body = { nombre: document.getElementById('rhPuestoNombre').value.trim(), descripcion: document.getElementById('rhPuestoDescripcion').value.trim(), areaId: Number(document.getElementById('rhPuestoArea').value) || null, activo: state.editPuestoId ? state.puestos.find(item => Number(item.id) === Number(state.editPuestoId))?.activo !== false : true };
   try { if (state.editPuestoId) await API.put(`/rh/puestos/${state.editPuestoId}`, body); else await API.post('/rh/puestos', body); hideModal('rhPuestoModal'); await cargarCatalogos(); Utils.showToast('Puesto guardado', 'success'); cargarTab('organizacion'); } catch (error) { Utils.showToast(error.message, 'error'); }
 }
 
@@ -241,10 +314,22 @@ async function eliminarPuesto(id) {
 }
 async function reactivarPuesto(id) { try { await API.put(`/rh/puestos/${id}/reactivar`, {}); Utils.showToast('Puesto reactivado', 'success'); await cargarCatalogos(); cargarTab('organizacion'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
-function abrirOrganizacion(personaId = null) {
-  const item = personaId == null ? null : state.organizacion.find(value => Number(value.personaId) === Number(personaId)); state.editOrgPersonaId = item?.personaId || null;
-  fillSelect('rhOrgPersona', state.personas, 'idPersona', value => `${value.nombre || ''} ${value.apellido || ''} · ${value.usuario}`); fillSelect('rhOrgArea', state.areas.filter(value => value.activo), 'id', value => value.nombre, '<option value="">Sin área</option>'); fillSelect('rhOrgPuesto', state.puestos.filter(value => value.activo), 'id', value => value.nombre, '<option value="">Sin puesto</option>');
-  document.getElementById('rhOrganizacionForm').reset(); document.getElementById('rhOrgPersona').value = item?.personaId || ''; document.getElementById('rhOrgPersona').disabled = Boolean(item); document.getElementById('rhOrgArea').value = item?.areaId || ''; document.getElementById('rhOrgPuesto').value = item?.puestoId || ''; document.getElementById('rhOrgFecha').value = item?.fechaIngreso || ''; modal('rhOrganizacionModal').show();
+function abrirOrganizacion(areaId = null, personaId = null) {
+  const item = personaId == null ? null : state.organizacion.find(value => Number(value.personaId) === Number(personaId));
+  const selectedAreaId = areaId || item?.areaId || null;
+  state.editOrgPersonaId = item?.personaId || null;
+  fillSelect('rhOrgPersona', state.personas, 'idPersona', value => `${value.nombre || ''} ${value.apellido || ''} · ${value.usuario}`);
+  fillSelect('rhOrgArea', state.areas.filter(value => value.activo || Number(value.id) === Number(selectedAreaId)), 'id', value => `${value.nombre}${value.activo ? '' : ' (inactiva)'}`, '<option value="">Sin área</option>');
+  document.getElementById('rhOrganizacionForm').reset(); document.getElementById('rhOrgPersona').value = item?.personaId || ''; document.getElementById('rhOrgPersona').disabled = Boolean(item); document.getElementById('rhOrgArea').value = selectedAreaId || '';
+  const cargarPuestosArea = () => {
+    const areaSeleccionada = Number(document.getElementById('rhOrgArea').value) || null;
+    const puestos = state.puestos.filter(value => value.activo && (!areaSeleccionada || Number(value.areaId) === areaSeleccionada));
+    fillSelect('rhOrgPuesto', puestos, 'id', value => value.nombre, '<option value="">Sin puesto</option>');
+    if (item?.puestoId && puestos.some(value => Number(value.id) === Number(item.puestoId))) document.getElementById('rhOrgPuesto').value = item.puestoId;
+  };
+  document.getElementById('rhOrgArea').onchange = cargarPuestosArea;
+  cargarPuestosArea();
+  document.getElementById('rhOrgFecha').value = item?.fechaIngreso || ''; modal('rhOrganizacionModal').show();
 }
 
 async function guardarOrganizacion() {
@@ -274,7 +359,7 @@ async function eliminarHora(id) { if (!await Utils.confirmAction('¿Eliminar est
 async function responderHora(id, aprobar) { if (!await Utils.confirmAction(aprobar ? '¿Aprobar esta hora extra?' : '¿Rechazar esta hora extra?', 'Confirmar acción', aprobar ? 'Aprobar' : 'Rechazar')) return; try { await API.post(`/rh/horas-extras/${id}/${aprobar ? 'aprobar' : 'rechazar'}`, {}); Utils.showToast(aprobar ? 'Hora extra aprobada' : 'Hora extra rechazada', 'success'); cargarTab('horas'); } catch (error) { Utils.showToast(error.message, 'error'); } }
 
 function abrirFlujo(id = null) {
-  const item = id == null ? null : state.flujos.find(value => Number(value.id) === Number(id)); state.editFlujoId = item?.id || null; document.getElementById('rhFlujoForm').reset(); document.getElementById('rhFlujoPasos').innerHTML = ''; document.getElementById('rhFlujoCodigo').value = item?.codigo || ''; document.getElementById('rhFlujoNombre').value = item?.nombre || ''; document.getElementById('rhFlujoTipo').value = item?.tipoSolicitud || ''; (item?.pasos || []).forEach(step => agregarPasoFlujo(step)); if (!item) agregarPasoFlujo(); document.querySelector('#rhFlujoModal .modal-title').textContent = item ? 'Editar flujo de aprobación' : 'Nuevo flujo de aprobación'; modal('rhFlujoModal').show();
+  const item = id == null ? null : state.flujos.find(value => Number(value.id) === Number(id)); state.editFlujoId = item?.id || null; document.getElementById('rhFlujoForm').reset(); document.getElementById('rhFlujoPasos').innerHTML = ''; document.getElementById('rhFlujoCodigo').value = item?.codigo || ''; document.getElementById('rhFlujoNombre').value = item?.nombre || ''; fillSelect('rhFlujoTipo', TIPOS_FLUJO, 'value', value => value.label, '<option value="">Selecciona un tipo</option>'); document.getElementById('rhFlujoTipo').value = item?.tipoSolicitud || ''; (item?.pasos || []).forEach(step => agregarPasoFlujo(step)); if (!item) agregarPasoFlujo(); document.querySelector('#rhFlujoModal .modal-title').textContent = item ? 'Editar flujo de aprobación' : 'Nuevo flujo de aprobación'; modal('rhFlujoModal').show();
 }
 
 function agregarPasoFlujo(step = null) {
