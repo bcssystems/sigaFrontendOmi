@@ -34,6 +34,7 @@ const Maker = (() => {
       bindCalculator();
       await loadWorkspace();
       await loadNotifications();
+      await openDeepLink();
     } catch (error) {
       Utils.showToast('No se pudo cargar Maker: ' + error.message, 'error');
       renderCalculator();
@@ -473,13 +474,23 @@ const Maker = (() => {
     try { const data = await API.get('/maker/notificaciones?page=0&size=50'); state.notifications = data?.content || []; renderNotifications(); updateNotificationBadge(); }
     catch (error) { const box = document.getElementById('maker-notifications'); if (box) box.innerHTML = `<div class="empty-state"><p>${esc(error.message)}</p></div>`; }
   }
+  async function openDeepLink() {
+    const link = window.sigaMakerDeepLink;
+    if (!link) return;
+    delete window.sigaMakerDeepLink;
+    const tab = document.querySelector(`[data-maker-tab="${link.tab || 'notifications'}"]`);
+    if (tab) tab.click();
+    if (link.referenceId == null) return;
+    if (link.tab === 'projects') await projectDetail(Number(link.referenceId));
+    if (link.tab === 'tasks') await taskDetail(Number(link.referenceId));
+  }
   function renderNotifications() {
     const box = document.getElementById('maker-notifications'); if (!box) return;
     box.innerHTML = `<div class="maker-toolbar"><div><h5>Notificaciones Maker</h5><small>Asignaciones y menciones de tu espacio de trabajo</small></div>${state.notifications.some(item => !item.leida) && can('MAKER_NOTIFICACIONES_EDITAR') ? '<button class="btn btn-outline-primary" id="mkReadAll"><i class="fas fa-check-double me-1"></i>Marcar todas como leídas</button>' : ''}</div><div class="panel-card overflow-hidden">${state.notifications.length ? state.notifications.map(item => `<div class="maker-notification-item ${item.leida ? '' : 'unread'}"><div><strong>${esc(item.titulo)}</strong><p class="mb-1">${esc(item.mensaje)}</p><small class="text-muted">${Utils.formatDateTime(item.fecha)}</small></div>${!item.leida && can('MAKER_NOTIFICACIONES_EDITAR') ? `<button class="btn btn-sm btn-light" data-mk-read="${item.id}" title="Marcar como leída"><i class="fas fa-check"></i></button>` : ''}</div>`).join('') : '<div class="empty-state"><i class="fas fa-bell-slash"></i><p>No tienes notificaciones nuevas.</p></div>'}</div>`;
     box.querySelector('#mkReadAll')?.addEventListener('click', async () => { try { await API.patch('/maker/notificaciones/leer-todas'); await loadNotifications(); } catch (error) { Utils.showToast(error.message, 'error'); } });
     box.querySelectorAll('[data-mk-read]').forEach(button => button.addEventListener('click', async () => { try { await API.patch('/maker/notificaciones/' + button.dataset.mkRead + '/leida'); await loadNotifications(); } catch (error) { Utils.showToast(error.message, 'error'); } }));
   }
-  async function updateNotificationBadge() { const badge = document.getElementById('maker-notification-count'); if (!badge || !can('MAKER_NOTIFICACIONES_VER')) return; try { const count = Number(await API.get('/maker/notificaciones/no-leidas')) || 0; badge.textContent = count > 99 ? '99+' : count; badge.classList.toggle('d-none', count === 0); } catch (_) {} }
+  async function updateNotificationBadge() { window.dispatchEvent(new CustomEvent('siga:maker-notifications-updated')); }
 
   function showCatalogModal() { const save = document.getElementById('makerCatalogSave'); if (save) save.style.display = ''; new bootstrap.Modal(document.getElementById('makerCatalogModal')).show(); }
   function hideCatalogModal() { bootstrap.Modal.getInstance(document.getElementById('makerCatalogModal'))?.hide(); }

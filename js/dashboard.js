@@ -1,5 +1,6 @@
 let _sidebarDelegationReady = false;
 let _dashboardEventsReady = false;
+let globalNotifications = [];
 
 function tienePermisoDeModulo(permisoClave) {
   if (typeof Utils.tienePermisoDeModulo === 'function') {
@@ -91,10 +92,13 @@ const Dashboard = {
     this.filtrarSidebar();
     this.bindEvents();
     this.checkListaNegra();
-    this.actualizarNotificacionesMaker();
+    this.cargarNotificacionesGlobales();
     this.actualizarNotificacionesCorreo();
     if (!window._correoNotificationTimer) {
-      window._correoNotificationTimer = window.setInterval(() => this.actualizarNotificacionesCorreo(), 120000);
+      window._correoNotificationTimer = window.setInterval(() => {
+        this.actualizarNotificacionesCorreo();
+        this.cargarNotificacionesGlobales();
+      }, 120000);
     }
   },
 
@@ -154,14 +158,24 @@ const Dashboard = {
     }
 
     const makerNotifications = document.getElementById('btn-maker-notifications');
-    if (makerNotifications) {
-      makerNotifications.addEventListener('click', () => {
-        const makerLink = document.querySelector('[data-view="pages/maker.html"]');
-        if (!makerLink) return;
-        makerLink.click();
-        window.setTimeout(() => document.querySelector('[data-maker-tab="notifications"]')?.click(), 350);
-      });
-    }
+    const notificationsPanel = document.getElementById('global-notifications-panel');
+    if (makerNotifications) makerNotifications.addEventListener('click', event => {
+      event.stopPropagation();
+      notificationsPanel?.classList.toggle('d-none');
+      if (!notificationsPanel?.classList.contains('d-none')) this.cargarNotificacionesGlobales();
+    });
+    document.getElementById('global-notifications-refresh')?.addEventListener('click', event => {
+      event.stopPropagation();
+      this.cargarNotificacionesGlobales();
+    });
+    notificationsPanel?.addEventListener('click', event => {
+      const item = event.target.closest('[data-global-notification]');
+      if (item) this.abrirNotificacionGlobal(Number(item.dataset.globalNotification));
+    });
+    document.addEventListener('click', event => {
+      const anchor = document.querySelector('.notifications-anchor');
+      if (notificationsPanel && !notificationsPanel.classList.contains('d-none') && anchor && !anchor.contains(event.target)) notificationsPanel.classList.add('d-none');
+    });
 
     const correoNotifications = document.getElementById('btn-correo-notifications');
     if (correoNotifications) {
@@ -170,7 +184,8 @@ const Dashboard = {
         if (correoLink) correoLink.click();
       });
     }
-    window.addEventListener('siga:correo-updated', () => this.actualizarNotificacionesCorreo());
+    window.addEventListener('siga:correo-updated', () => { this.actualizarNotificacionesCorreo(); this.cargarNotificacionesGlobales(); });
+    window.addEventListener('siga:maker-notifications-updated', () => this.cargarNotificacionesGlobales());
 
     const sidebarToggle = document.getElementById('sidebarToggle');
     const sidebar = document.getElementById('sidebar');
@@ -202,18 +217,72 @@ const Dashboard = {
     }
   },
 
-  async actualizarNotificacionesMaker() {
+  async cargarNotificacionesGlobales() {
     const button = document.getElementById('btn-maker-notifications');
     const badge = document.getElementById('maker-notification-count');
-    if (!button || !badge || !Utils.hasPermiso('MAKER_NOTIFICACIONES_VER')) {
-      if (button) button.classList.add('d-none');
+    const list = document.getElementById('global-notifications-list');
+    const summary = document.getElementById('global-notifications-summary');
+    const puedeMaker = Utils.hasPermiso('MAKER_NOTIFICACIONES_VER');
+    const puedeCorreo = Utils.hasPermiso('CORREOS_VER');
+    if (!button || !badge || (!puedeMaker && !puedeCorreo)) {
+      button?.classList.add('d-none');
       return;
     }
-    try {
-      const count = Number(await API.get('/maker/notificaciones/no-leidas')) || 0;
-      badge.textContent = count > 99 ? '99+' : String(count);
-      badge.classList.toggle('d-none', count === 0);
-    } catch (_) {}
+    button.classList.remove('d-none');
+    const requests = [
+      puedeMaker ? API.get('/maker/notificaciones?page=0&size=20') : Promise.resolve(null),
+      puedeMaker ? API.get('/maker/notificaciones/no-leidas') : Promise.resolve(0),
+      puedeCorreo ? API.get('/correo/resumen') : Promise.resolve(null),
+      puedeCorreo ? API.get('/correo/mensajes?carpeta=INBOX&pagina=0&tamano=15') : Promise.resolve(null),
+    ];
+    const [makerPage, makerCount, correoSummary, correoPage] = await Promise.all(requests.map(request => request.catch(() => null)));
+    const makerItems = (makerPage?.content || []).map(item => ({
+      source: 'MAKER', id: item.id, title: item.titulo || 'Notificación Maker', message: item.mensaje || 'Tienes una actualización en Maker.', date: item.fecha,
+      unread: !item.leida, referenceType: item.referenciaTipo, referenceId: item.referenciaId,
+    }));
+    const correoItems = (correoPage?.contenido || []).filter(item => !item.leido).map(item => ({
+      source: 'CORREO', uid: item.uid, carpeta: item.carpeta || 'INBOX', title: item.asunto || '(Sin asunto)',
+      message: (item.remitenteNombre || item.remitente || 'Nuevo correo') + (item.vistaPrevia ? ': ' + item.vistaPrevia : ''), date: item.fecha, unread: true,
+    }));
+    globalNotifications = [...makerItems, ...correoItems].sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0)).slice(0, 12);
+    const unreadMaker = Number(makerCount) || makerItems.filter(item => item.unread).length;
+    const unreadCorreo = Number(correoSummary?.pendientes) || correoItems.length;
+    const totalUnread = unreadMaker + unreadCorreo;
+    badge.textContent = totalUnread > 99 ? '99+' : String(totalUnread);
+    badge.classList.toggle('d-none', totalUnread === 0);
+    if (summary) summary.textContent = totalUnread ? `${totalUnread} pendiente${totalUnread === 1 ? '' : 's'}` : 'Todo al día';
+    this.renderNotificacionesGlobales(globalNotifications);
+  },
+
+  renderNotificacionesGlobales(items) {
+    const list = document.getElementById('global-notifications-list');
+    if (!list) return;
+    if (!items.length) {
+      list.innerHTML = '<div class="notifications-empty"><i class="fas fa-check-circle"></i><span>No tienes notificaciones nuevas.</span></div>';
+      return;
+    }
+    list.innerHTML = items.map((item, index) => {
+      const email = item.source === 'CORREO';
+      return `<button type="button" class="global-notification-item ${item.unread ? 'unread' : ''}" data-global-notification="${index}"><span class="global-notification-icon ${email ? 'email' : ''}"><i class="fas ${email ? 'fa-envelope' : 'fa-cubes'}"></i></span><span class="global-notification-body"><span class="global-notification-title"><span>${Utils.esc(item.title)}</span><small class="global-notification-time">${Utils.esc(Utils.formatDateTime(item.date))}</small></span><span class="global-notification-message">${Utils.esc(item.message)}</span></span>${item.unread ? '<span class="global-notification-unread"></span>' : ''}</button>`;
+    }).join('');
+  },
+
+  async abrirNotificacionGlobal(index) {
+    const item = globalNotifications[index];
+    if (!item) return;
+    document.getElementById('global-notifications-panel')?.classList.add('d-none');
+    if (item.source === 'CORREO') {
+      window.sigaCorreoDeepLink = { carpeta: item.carpeta || 'INBOX', uid: item.uid };
+      await Utils.cargarVista('pages/correo.html', 'correo');
+      return;
+    }
+    if (item.unread && Utils.hasPermiso('MAKER_NOTIFICACIONES_EDITAR')) {
+      try { await API.patch('/maker/notificaciones/' + item.id + '/leida'); } catch (_) {}
+    }
+    const referenceType = String(item.referenceType || '').toUpperCase();
+    window.sigaMakerDeepLink = { tab: referenceType.includes('TAREA') ? 'tasks' : referenceType.includes('PROYECTO') ? 'projects' : 'notifications', referenceId: item.referenceId };
+    await Utils.cargarVista('pages/maker.html', 'maker');
+    this.cargarNotificacionesGlobales();
   },
 
   async actualizarNotificacionesCorreo() {

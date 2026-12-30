@@ -41,11 +41,25 @@ async function cargarTodo() {
     if (correoState.carpetas.length && !correoState.carpetas.some(x => x.nombre === correoState.carpeta)) correoState.carpeta = correoState.carpetas[0].nombre;
     renderFolders();
     await cargarMensajes();
+    await abrirEnlaceProfundo();
   } catch (error) {
     document.getElementById('correoCuentaLabel').textContent = 'No se pudo conectar con la cuenta';
     document.querySelector('.correo-status-dot')?.classList.add('correo-status-offline');
     document.getElementById('correoMessages').innerHTML = '<div class="correo-error"><i class="fas fa-exclamation-triangle me-1"></i>' + Utils.esc(error.message) + '</div>';
   }
+}
+
+async function abrirEnlaceProfundo() {
+  const link = window.sigaCorreoDeepLink;
+  if (!link || link.uid == null) return;
+  delete window.sigaCorreoDeepLink;
+  if (link.carpeta && correoState.carpetas.some(folder => folder.nombre === link.carpeta)) {
+    correoState.carpeta = link.carpeta;
+    correoState.pagina = 0;
+    renderFolders();
+    await cargarMensajes();
+  }
+  await abrirMensaje(Number(link.uid));
 }
 
 async function cargarMensajes() {
